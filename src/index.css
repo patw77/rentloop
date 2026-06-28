@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Gradient border + soft glow on focused input containers */
+.gradient-focus:focus-within {
+  border-color: transparent !important;
+  background-image: linear-gradient(white, white), linear-gradient(to right, #3b82f6, #10b981);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
