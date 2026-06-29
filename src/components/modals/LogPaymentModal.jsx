@@ -1,5 +1,6 @@
 import { useToast } from '../Toast'
 import { MONTHS } from '../../utils/dateHelpers'
+import { useLockBodyScroll } from '../../hooks/useLockBodyScroll'
 
 export default function LogPaymentModal({
   show, onClose,
@@ -13,6 +14,7 @@ export default function LogPaymentModal({
   onSave,
 }) {
   const toast = useToast()
+  useLockBodyScroll(show)
 
   const tenancyStart = selectedTenant?.lease_start || selectedTenant?.move_in || null
   function isBeforeTenancy(month, year) {

@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react'
+import { useLockBodyScroll } from '../../hooks/useLockBodyScroll'
 
 export default function ExportStatementModal({
   show, selectedTenant, onClose,
@@ -7,6 +8,7 @@ export default function ExportStatementModal({
   exporting,
   onExport, onPreset,
 }) {
+  useLockBodyScroll(show)
   if (!show || !selectedTenant) return null
 
   return (

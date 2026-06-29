@@ -4,6 +4,7 @@ import { useTenants } from '../hooks/useTenants'
 import { formatDate } from '../utils/dateHelpers'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
 import { useToast } from '../components/Toast'
+import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
 import { Users, Plus, Eye, Trash2, Pencil, Upload, FileText, X, RefreshCw, Archive, RotateCcw } from 'lucide-react'
 
 function DateInput({ label, value, onChange }) {
@@ -97,6 +98,8 @@ export default function Tenants() {
 
   const [showMoveOutModal, setShowMoveOutModal] = useState(false)
   const [moveOutForm, setMoveOutForm] = useState({ move_out_date: '', move_out_note: '' })
+
+  useLockBodyScroll(showAddModal || showViewModal || showEditModal || showRenewModal || showReturnModal || showMoveOutModal)
 
   const [newNoteContent, setNewNoteContent] = useState('')
 

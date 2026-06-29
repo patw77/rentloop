@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useProperties } from '../hooks/useProperties'
 import { supabase } from '../lib/supabase'
 import { useToast } from '../components/Toast'
+import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
 import { Building2, Plus, Trash2, Pencil, Eye, UserPlus, ArrowRight } from 'lucide-react'
 
 const inputCls = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500'
@@ -110,6 +111,7 @@ export default function Properties() {
   const [showModal, setShowModal] = useState(false)
   const [showViewModal, setShowViewModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
+  useLockBodyScroll(showModal || showViewModal || showEditModal)
   const [selectedProperty, setSelectedProperty] = useState(null)
   const [propertyTenants, setPropertyTenants] = useState([])
   const blankForm = { address: '', type: 'House', notes: '', late_fee_enabled: false, late_fee_type: 'fixed', late_fee_amount: '', late_fee_grace_days: '' }

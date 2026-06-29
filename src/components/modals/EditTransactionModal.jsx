@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useToast } from '../Toast'
 import { Receipt, X, Upload } from 'lucide-react'
+import { useLockBodyScroll } from '../../hooks/useLockBodyScroll'
 
 export default function EditTransactionModal({
   show, editingTxn, onClose,
@@ -12,6 +13,7 @@ export default function EditTransactionModal({
 }) {
   const toast = useToast()
   const [newProofFile, setNewProofFile] = useState(null)
+  useLockBodyScroll(show)
 
   function handleSave() {
     const amt = Number(form.total_amount)

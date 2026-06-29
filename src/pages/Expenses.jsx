@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useExpenses, EXPENSE_CATEGORIES } from '../hooks/useExpenses'
 import { useToast } from '../components/Toast'
+import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
 import { Receipt, Plus, Pencil, Trash2, FileText, Upload, X } from 'lucide-react'
 
 const emptyForm = { property_id: '', date: '', category: 'Repairs', amount: '', note: '' }
@@ -97,6 +98,7 @@ export default function Expenses() {
   const [viewYear, setViewYear] = useState(new Date().getFullYear())
   const [showAddModal, setShowAddModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
+  useLockBodyScroll(showAddModal || showEditModal)
   const [selected, setSelected] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [receiptFiles, setReceiptFiles] = useState([])

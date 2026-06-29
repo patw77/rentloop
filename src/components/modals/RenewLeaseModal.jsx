@@ -1,4 +1,5 @@
 import { formatDate } from '../../utils/dateHelpers'
+import { useLockBodyScroll } from '../../hooks/useLockBodyScroll'
 
 function DateInput({ label, value, onChange }) {
   return (
@@ -15,6 +16,7 @@ function DateInput({ label, value, onChange }) {
 }
 
 export default function RenewLeaseModal({ show, onClose, selected, renewForm, setRenewForm, saving, onSave }) {
+  useLockBodyScroll(show)
   if (!show || !selected) return null
 
   return (

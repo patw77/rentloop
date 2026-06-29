@@ -28,6 +28,7 @@ function AppLayout() {
   const mainRef = useRef(null)
 
   useEffect(() => {
+    window.scrollTo(0, 0)
     if (mainRef.current) mainRef.current.scrollTop = 0
   }, [location.pathname])
 
