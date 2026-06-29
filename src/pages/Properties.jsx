@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useProperties } from '../hooks/useProperties'
 import { supabase } from '../lib/supabase'
+import { useToast } from '../components/Toast'
 import { Building2, Plus, Trash2, Pencil, Eye, UserPlus, ArrowRight } from 'lucide-react'
 
 const inputCls = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500'
@@ -78,6 +79,7 @@ function FormFields({ form, setForm }) {
                 </label>
                 <input
                   type="number" min="0" placeholder="0"
+                  max={form.late_fee_type === 'percentage' ? 100 : 100000000}
                   className={inputCls}
                   value={form.late_fee_amount}
                   onChange={e => setForm({ ...form, late_fee_amount: e.target.value })}
@@ -87,7 +89,7 @@ function FormFields({ form, setForm }) {
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">Grace period (days after due date)</label>
               <input
-                type="number" min="0" placeholder="0"
+                type="number" min="0" max="365" placeholder="0"
                 className={inputCls}
                 value={form.late_fee_grace_days}
                 onChange={e => setForm({ ...form, late_fee_grace_days: e.target.value })}
@@ -103,6 +105,7 @@ function FormFields({ form, setForm }) {
 export default function Properties() {
   const { properties, loading, saving, addProperty, saveProperty, deleteProperty } = useProperties()
   const navigate = useNavigate()
+  const toast = useToast()
 
   const [showModal, setShowModal] = useState(false)
   const [showViewModal, setShowViewModal] = useState(false)
@@ -139,12 +142,25 @@ export default function Properties() {
     setShowEditModal(true)
   }
 
+  function validateLateFee(f) {
+    if (!f.late_fee_enabled) return true
+    const amt = Number(f.late_fee_amount)
+    if (f.late_fee_amount !== '') {
+      if (amt < 0) { toast('Late fee value cannot be negative.', 'error'); return false }
+      if (f.late_fee_type === 'percentage' && amt > 100) { toast('Late fee rate cannot exceed 100%.', 'error'); return false }
+      if (f.late_fee_type === 'fixed' && amt > 100_000_000) { toast('Late fee amount cannot exceed ₱100,000,000.', 'error'); return false }
+    }
+    return true
+  }
+
   async function handleAdd() {
+    if (!validateLateFee(form)) return
     const ok = await addProperty(form)
     if (ok) setShowModal(false)
   }
 
   async function handleSave() {
+    if (!validateLateFee(form)) return
     const ok = await saveProperty({ selectedProperty, form })
     if (ok) setShowEditModal(false)
   }
@@ -189,7 +205,7 @@ export default function Properties() {
               <tbody>
                 {properties.map(p => (
                   <tr key={p.id} className="border-t border-gray-100 hover:bg-gray-50">
-                    <td className="px-5 py-3 font-medium text-gray-900">{p.address}</td>
+                    <td className="px-5 py-3 font-medium text-gray-900 max-w-[220px]"><div className="truncate">{p.address}</div></td>
                     <td className="px-5 py-3 text-gray-500">{p.type}</td>
                     <td className="px-5 py-3 text-right">
                       <button
@@ -210,8 +226,8 @@ export default function Properties() {
             {properties.map(p => (
               <div key={p.id} className="bg-white border border-gray-200 rounded-xl px-4 py-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-medium text-gray-900 text-sm">{p.address}</div>
+                  <div className="min-w-0">
+                    <div className="font-medium text-gray-900 text-sm truncate">{p.address}</div>
                     <div className="text-xs text-gray-500 mt-0.5">{p.type}</div>
                   </div>
                   <button
@@ -267,7 +283,7 @@ export default function Properties() {
               ].map(({ label, value }) => (
                 <div key={label} className="bg-gray-50 rounded-lg px-4 py-3">
                   <div className="text-xs text-gray-400 mb-0.5">{label}</div>
-                  <div className="text-sm font-medium text-gray-800">{value}</div>
+                  <div className="text-sm font-medium text-gray-800 truncate">{value}</div>
                 </div>
               ))}
               <div className="border-t border-gray-100 pt-3">
@@ -288,7 +304,7 @@ export default function Properties() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="text-xs text-gray-400 mb-0.5">{t.unit_label || (t.is_archived ? 'Archived tenant' : 'Tenant')}</div>
-                          <div className="text-sm font-medium text-gray-800">{t.name}</div>
+                          <div className="text-sm font-medium text-gray-800 truncate">{t.name}</div>
                           {(t.rent || t.due_day) && (
                             <div className="text-xs text-gray-500 mt-1">
                               {t.rent ? `₱${Number(t.rent).toLocaleString()}/mo` : ''}

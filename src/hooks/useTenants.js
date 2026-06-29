@@ -10,6 +10,7 @@ export function useTenants() {
   const [tenants, setTenants] = useState([])
   const [properties, setProperties] = useState([])
   const [documents, setDocuments] = useState([])
+  const [idProofs, setIdProofs] = useState([])
   const [renewals, setRenewals] = useState([])
   const [tenantNotes, setTenantNotes] = useState([])
   const [loading, setLoading] = useState(true)
@@ -26,16 +27,53 @@ export function useTenants() {
     ])
     const propIds = new Set((p || []).map(x => x.id))
     const filtered = (allTenants || []).filter(t => propIds.has(t.property_id))
-
-    const withUrls = await Promise.all(filtered.map(async t => {
-      if (!t.id_proof_url) return t
-      const signed = await signStorageUrl('id-proofs', t.id_proof_url)
-      return { ...t, id_proof_url: signed || t.id_proof_url }
-    }))
-
-    setTenants(withUrls)
+    setTenants(filtered)
     setProperties(p || [])
     setLoading(false)
+  }
+
+  async function fetchIdProofs(tenantId) {
+    const { data } = await supabase
+      .from('tenant_id_proofs')
+      .select('*')
+      .eq('tenant_id', tenantId)
+      .order('created_at', { ascending: false })
+    const withUrls = await Promise.all((data || []).map(async p => {
+      const signed = await signStorageUrl('id-proofs', p.file_url)
+      return { ...p, file_url: signed || p.file_url }
+    }))
+    setIdProofs(withUrls)
+  }
+
+  async function addIdProof(tenantId, file, silent = false) {
+    if (!file) return false
+    setUploading(true)
+    const ext = file.name.split('.').pop()
+    const path = `${tenantId}/id-${Date.now()}.${ext}`
+    const { error } = await supabase.storage.from('id-proofs').upload(path, file)
+    if (!error) {
+      await supabase.from('tenant_id_proofs').insert([{
+        tenant_id: tenantId, file_url: path, file_name: file.name
+      }])
+      if (!silent) toast('ID proof uploaded.')
+      await fetchIdProofs(tenantId)
+    } else if (!silent) {
+      toast('Upload failed: ' + error.message, 'error')
+    }
+    setUploading(false)
+    return !error
+  }
+
+  async function deleteIdProof(proofId, fileUrl, tenantId) {
+    const path = extractStoragePath('id-proofs', fileUrl)
+    if (path) {
+      const { error: removeErr } = await supabase.storage.from('id-proofs').remove([path])
+      if (removeErr) console.error('Failed to remove ID proof from storage:', removeErr)
+    }
+    const { error } = await supabase.from('tenant_id_proofs').delete().eq('id', proofId)
+    if (error) { toast('Error deleting ID proof: ' + error.message, 'error'); return }
+    toast('ID proof removed.')
+    await fetchIdProofs(tenantId)
   }
 
   async function fetchDocs(tenantId) {
@@ -56,7 +94,7 @@ export function useTenants() {
     setRenewals(data || [])
   }
 
-  async function addTenant({ form, idFile, docFile, docName, docType }) {
+  async function addTenant({ form, idFiles = [], docFiles = [], docName, docType }) {
     if (!form.name || !form.phone) {
       toast('Name and phone are required.', 'error')
       return false
@@ -81,8 +119,12 @@ export function useTenants() {
       return false
     }
 
-    if (idFile && newTenant) await doUploadId(newTenant.id, idFile, true)
-    if (docFile && docName && newTenant) await doUploadDoc(newTenant.id, docFile, docName, docType, true)
+    for (const idFile of idFiles) {
+      await addIdProof(newTenant.id, idFile, true)
+    }
+    for (const file of docFiles) {
+      await doUploadDoc(newTenant.id, file, docName || file.name, docType, true)
+    }
 
     setSaving(false)
     toast('Tenant added.')
@@ -118,6 +160,17 @@ export function useTenants() {
   }
 
   async function deleteTenant(selected) {
+    const { data: proofData } = await supabase
+      .from('tenant_id_proofs')
+      .select('file_url')
+      .eq('tenant_id', selected.id)
+    if (proofData && proofData.length > 0) {
+      const paths = proofData.map(p => extractStoragePath('id-proofs', p.file_url)).filter(Boolean)
+      if (paths.length > 0) {
+        const { error: removeErr } = await supabase.storage.from('id-proofs').remove(paths)
+        if (removeErr) console.error('Failed to remove ID proof files from storage:', removeErr)
+      }
+    }
     const { error } = await supabase.from('tenants').delete().eq('id', selected.id)
     if (error) { toast('Error deleting tenant: ' + error.message, 'error'); return false }
     toast('Tenant removed.')
@@ -125,31 +178,16 @@ export function useTenants() {
     return true
   }
 
-  async function doUploadId(tenantId, idFile, silent) {
-    if (!idFile) return
-    setUploading(true)
-    const ext = idFile.name.split('.').pop()
-    const path = `${tenantId}/id-${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('id-proofs').upload(path, idFile)
-    if (!error) {
-      await supabase.from('tenants').update({ id_proof_url: path, id_proof_name: idFile.name }).eq('id', tenantId)
-      if (!silent) toast('ID proof uploaded.')
-      await fetchAll()
-    } else if (!silent) {
-      toast('Upload failed: ' + error.message, 'error')
-    }
-    setUploading(false)
-  }
-
   async function doUploadDoc(tenantId, docFile, docName, docType, silent) {
-    if (!docFile || !docName.trim()) return
+    if (!docFile) return
+    const resolvedName = (docName && docName.trim()) ? docName.trim() : docFile.name
     setUploading(true)
     const ext = docFile.name.split('.').pop()
     const path = `${tenantId}/doc-${Date.now()}.${ext}`
     const { error } = await supabase.storage.from('documents').upload(path, docFile)
     if (!error) {
       await supabase.from('documents').insert([{
-        tenant_id: tenantId, name: docName, type: docType, file_url: path, category: docType
+        tenant_id: tenantId, name: resolvedName, type: docType, file_url: path, category: docType
       }])
       if (!silent) toast('Document uploaded.')
       await fetchDocs(tenantId)
@@ -165,14 +203,6 @@ export function useTenants() {
     await supabase.from('documents').delete().eq('id', docId)
     toast('Document removed.')
     await fetchDocs(tenantId)
-  }
-
-  async function deleteIdProof(tenantId, fileUrl) {
-    const path = extractStoragePath('id-proofs', fileUrl)
-    if (path) await supabase.storage.from('id-proofs').remove([path])
-    await supabase.from('tenants').update({ id_proof_url: null, id_proof_name: null }).eq('id', tenantId)
-    toast('ID proof removed.')
-    await fetchAll()
   }
 
   async function returnDeposit(tenantId, returnForm) {
@@ -295,11 +325,11 @@ export function useTenants() {
   }
 
   return {
-    tenants, properties, documents, renewals, tenantNotes,
+    tenants, properties, documents, idProofs, renewals, tenantNotes,
     loading, saving, uploading,
-    fetchDocs, fetchRenewals, fetchTenantNotes,
+    fetchDocs, fetchIdProofs, fetchRenewals, fetchTenantNotes,
     addTenant, saveTenant, deleteTenant, returnDeposit,
-    doUploadId, doUploadDoc, deleteDoc, deleteIdProof,
+    addIdProof, deleteIdProof, doUploadDoc, deleteDoc,
     saveRenewal, getTenantCounts,
     archiveTenant, reactivateTenant,
     addTenantNote, deleteTenantNote,

@@ -34,7 +34,7 @@ export default function RenewLeaseModal({ show, onClose, selected, renewForm, se
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">New monthly rent (optional — leave blank to keep same)</label>
-            <input type="number" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+            <input type="number" min="0" max="100000000" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
               placeholder={selected.rent ? `Current: ₱${selected.rent}` : ''}
               value={renewForm.new_rent} onChange={e => setRenewForm(p => ({ ...p, new_rent: e.target.value }))} />
           </div>

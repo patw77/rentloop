@@ -1,11 +1,38 @@
-import { Receipt } from 'lucide-react'
+import { useState } from 'react'
+import { useToast } from '../Toast'
+import { Receipt, X, Upload } from 'lucide-react'
 
 export default function EditTransactionModal({
   show, editingTxn, onClose,
-  form, f, proofFile, setProofFile,
-  saving, uploading,
+  form, f,
+  proofs, uploading,
+  saving,
+  onAddProof, onDeleteProof,
   onSave,
 }) {
+  const toast = useToast()
+  const [newProofFile, setNewProofFile] = useState(null)
+
+  function handleSave() {
+    const amt = Number(form.total_amount)
+    if (!form.total_amount || amt < 0 || amt > 100_000_000) {
+      toast('Amount must be between ₱0 and ₱100,000,000.', 'error')
+      return
+    }
+    onSave()
+  }
+
+  async function handleAddProof() {
+    if (!newProofFile) return
+    const ok = await onAddProof(newProofFile)
+    if (ok) setNewProofFile(null)
+  }
+
+  async function handleDeleteProof(proofId, fileUrl) {
+    if (!confirm('Remove this proof?')) return
+    await onDeleteProof(proofId, fileUrl)
+  }
+
   if (!show || !editingTxn) return null
 
   return (
@@ -25,7 +52,7 @@ export default function EditTransactionModal({
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">Total amount (₱)</label>
-              <input type="number"
+              <input type="number" min="0" max="100000000"
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                 value={form.total_amount} onChange={e => f('total_amount', e.target.value)} />
             </div>
@@ -38,32 +65,42 @@ export default function EditTransactionModal({
               value={form.ref_no} onChange={e => f('ref_no', e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">
-              {editingTxn.proof_url ? 'Replace screenshot (optional)' : 'Upload screenshot (optional)'}
-            </label>
-            {editingTxn.proof_url && (
-              <a href={editingTxn.proof_url} target="_blank" rel="noreferrer"
-                className="flex items-center gap-1 text-xs text-green-600 hover:underline mb-2">
-                <Receipt size={12}/> View current proof
-              </a>
-            )}
-            <input type="file" accept="image/*"
-              className="w-full text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
-              onChange={e => setProofFile(e.target.files[0])} />
-            {proofFile && <p className="text-xs text-green-600 mt-1">✓ {proofFile.name}</p>}
-          </div>
-          <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Note</label>
             <textarea rows={2}
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
               value={form.note} onChange={e => f('note', e.target.value)} />
           </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-gray-500">Payment proof(s)</label>
+            {(proofs || []).map(p => (
+              <div key={p.id} className="flex items-center justify-between border border-gray-200 rounded-lg px-3 py-2">
+                <a href={p.file_url} target="_blank" rel="noreferrer"
+                  className="flex items-center gap-1.5 text-sm text-green-600 hover:underline">
+                  <Receipt size={14} /> {p.created_at?.slice(0, 10)}
+                </a>
+                <button onClick={() => handleDeleteProof(p.id, p.file_url)} className="text-gray-300 hover:text-red-400 ml-3">
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+            <div className="flex items-center gap-2">
+              <input type="file" accept="image/*,application/pdf"
+                className="flex-1 text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
+                onChange={e => setNewProofFile(e.target.files[0])} />
+              {newProofFile && (
+                <button onClick={handleAddProof} disabled={uploading}
+                  className="flex items-center gap-1 px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 whitespace-nowrap">
+                  <Upload size={12} /> {uploading ? 'Uploading...' : 'Upload'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         <div className="flex gap-2 px-5 py-4 border-t border-gray-100 flex-shrink-0">
           <button onClick={onClose} className="flex-1 sm:flex-none px-4 py-3 sm:py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50">Cancel</button>
-          <button onClick={onSave} disabled={saving || uploading}
+          <button onClick={handleSave} disabled={saving}
             className="flex-1 sm:flex-none px-4 py-3 sm:py-2 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
-            {saving || uploading ? 'Saving...' : 'Save changes'}
+            {saving ? 'Saving...' : 'Save changes'}
           </button>
         </div>
       </div>

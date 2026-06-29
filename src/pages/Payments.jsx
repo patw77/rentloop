@@ -55,6 +55,7 @@ export default function Payments() {
     saving, uploading, exporting,
     getAllocationLabel,
     savePayment, saveEdit, deleteTransaction, deleteAllocation, handleExport,
+    addProof, deleteProof,
   } = usePayments()
 
   const location = useLocation()
@@ -74,7 +75,7 @@ export default function Payments() {
   const [showExportModal, setShowExportModal] = useState(false)
   const [logStep, setLogStep] = useState(1)
   const [editingTxn, setEditingTxn] = useState(null)
-  const [proofFile, setProofFile] = useState(null)
+  const [proofFiles, setProofFiles] = useState([])
   const [allocYear, setAllocYear] = useState(new Date().getFullYear())
   const [expandedMonth, setExpandedMonth] = useState(null)
   const [exportFrom, setExportFrom] = useState('')
@@ -100,7 +101,7 @@ export default function Payments() {
   function openLog() {
     setForm(emptyForm)
     setAllocations({})
-    setProofFile(null)
+    setProofFiles([])
     setLogStep(1)
     setAllocYear(viewYear)
     setShowLogModal(true)
@@ -109,7 +110,6 @@ export default function Payments() {
   function openEdit(txn) {
     setEditingTxn(txn)
     setForm({ date_received: txn.date_received, total_amount: txn.total_amount, ref_no: txn.ref_no || '', note: txn.note || '' })
-    setProofFile(null)
     setShowEditModal(true)
   }
 
@@ -135,18 +135,18 @@ export default function Payments() {
   }
 
   async function handleSavePayment() {
-    const ok = await savePayment({ form, allocations, proofFile })
+    const ok = await savePayment({ form, allocations, proofFiles })
     if (ok) {
       setShowLogModal(false)
       setForm(emptyForm)
       setAllocations({})
-      setProofFile(null)
+      setProofFiles([])
       setLogStep(1)
     }
   }
 
   async function handleSaveEdit() {
-    const ok = await saveEdit({ editingTxn, form, proofFile })
+    const ok = await saveEdit({ editingTxn, form })
     if (ok) setShowEditModal(false)
   }
 
@@ -224,15 +224,15 @@ export default function Payments() {
       {selectedTenant && (
         <>
           {/* Tenant info card */}
-          <div className="bg-white border border-gray-200 rounded-xl px-5 py-4 mb-4">
+          <div className="bg-white border border-gray-200 rounded-xl px-5 py-4 mb-4 overflow-hidden">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="font-semibold text-gray-900">{selectedTenant.name}</div>
-                <div className="text-xs text-gray-400 mt-0.5">
-                  {selectedTenant.properties?.address} · ₱{Number(selectedTenant.rent).toLocaleString()}/mo · Due day {selectedTenant.due_day}
+              <div className="min-w-0">
+                <div className="font-semibold text-gray-900 truncate">{selectedTenant.name}</div>
+                <div className="flex items-baseline text-xs text-gray-400 mt-0.5">
+                  <span className="truncate min-w-0">{selectedTenant.properties?.address}</span>
+                  <span className="whitespace-nowrap flex-shrink-0"> · ₱{Number(selectedTenant.rent).toLocaleString()}/mo · Due day {selectedTenant.due_day}</span>
                 </div>
               </div>
-              {/* Year selector — desktop only, stays in card */}
               <div className="hidden sm:flex items-center gap-2 flex-shrink-0">
                 <button onClick={() => setViewYear(y => y - 1)} className="px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50">‹</button>
                 <span className="text-sm font-medium w-12 text-center">{viewYear}</span>
@@ -241,7 +241,6 @@ export default function Payments() {
             </div>
           </div>
 
-          {/* Year selector — mobile only, separate slim row */}
           <div className="sm:hidden flex items-center justify-between mb-4">
             <span className="text-xs font-medium text-gray-500">Year</span>
             <div className="flex items-center gap-2">
@@ -251,7 +250,7 @@ export default function Payments() {
             </div>
           </div>
 
-          {/* Mobile stats — Dashboard-style bordered 2×2 grid */}
+          {/* Mobile stats */}
           <div className="sm:hidden grid grid-cols-2 gap-3 mb-4">
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <div className="flex items-center gap-1.5 text-gray-400 mb-1"><Coins size={14}/><span className="text-xs">Collected</span></div>
@@ -275,7 +274,7 @@ export default function Payments() {
             </div>
           </div>
 
-          {/* Desktop stats — existing gray card style, 2 cols on sm, 4 on md */}
+          {/* Desktop stats */}
           <div className="hidden sm:grid sm:grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             {[
               { label: `Collected ${viewYear}`, value: `₱${totalCollected.toLocaleString()}`, color: 'text-gray-900' },
@@ -343,12 +342,12 @@ export default function Payments() {
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
-                              {a.payments?.proof_url && (
-                                <a href={a.payments.proof_url} target="_blank" rel="noreferrer"
+                              {(a.payments?.proofs || []).map(p => (
+                                <a key={p.id} href={p.file_url} target="_blank" rel="noreferrer"
                                   className="text-xs text-green-600 hover:underline flex items-center gap-1">
                                   <Receipt size={12}/> Proof
                                 </a>
-                              )}
+                              ))}
                               <button onClick={() => handleDeleteAllocation(a.id)}
                                 className="text-gray-300 hover:text-red-400 p-1">
                                 <X size={14}/>
@@ -398,18 +397,23 @@ export default function Payments() {
                           <td className="px-5 py-3 text-gray-900">{t.date_received}</td>
                           <td className="px-5 py-3 font-medium text-gray-900">₱{Number(t.total_amount).toLocaleString()}</td>
                           <td className="px-5 py-3 text-gray-500">{t.ref_no || '—'}</td>
-                          <td className="px-5 py-3 text-gray-500 max-w-xs">
-                            {getAllocationLabel(t.id) || <span className="text-gray-300">Not allocated</span>}
+                          <td className="px-5 py-3 text-gray-500 max-w-[200px]">
+                            <div className="truncate">{getAllocationLabel(t.id) || <span className="text-gray-300">Not allocated</span>}</div>
                           </td>
                           <td className="px-5 py-3 text-gray-500 max-w-xs truncate">{t.note || '—'}</td>
                           <td className="px-5 py-3">
-                            {t.proof_url
-                              ? <a href={t.proof_url} target="_blank" rel="noreferrer"
-                                  className="flex items-center gap-1 text-xs text-green-600 hover:underline">
-                                  <Receipt size={12}/> View
-                                </a>
-                              : <span className="text-xs text-gray-400">—</span>
-                            }
+                            {t.proofs && t.proofs.length > 0 ? (
+                              <div className="flex flex-col gap-1">
+                                {t.proofs.map(p => (
+                                  <a key={p.id} href={p.file_url} target="_blank" rel="noreferrer"
+                                    className="flex items-center gap-1 text-xs text-green-600 hover:underline">
+                                    <Receipt size={12}/> View
+                                  </a>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-gray-400">—</span>
+                            )}
                           </td>
                           <td className="px-5 py-3">
                             <div className="flex items-center justify-end gap-2">
@@ -454,11 +458,15 @@ export default function Payments() {
                         Applied to: {getAllocationLabel(t.id) || <span className="text-gray-300">Not allocated</span>}
                       </div>
                       {t.note && <div className="text-xs text-gray-500">{t.note}</div>}
-                      {t.proof_url && (
-                        <a href={t.proof_url} target="_blank" rel="noreferrer"
-                          className="flex items-center gap-1 text-xs text-green-600 hover:underline">
-                          <Receipt size={12}/> View proof
-                        </a>
+                      {t.proofs && t.proofs.length > 0 && (
+                        <div className="flex flex-col gap-1">
+                          {t.proofs.map(p => (
+                            <a key={p.id} href={p.file_url} target="_blank" rel="noreferrer"
+                              className="flex items-center gap-1 text-xs text-green-600 hover:underline">
+                              <Receipt size={12}/> View proof
+                            </a>
+                          ))}
+                        </div>
                       )}
                     </div>
                   ))}
@@ -473,7 +481,7 @@ export default function Payments() {
         show={showLogModal}
         onClose={() => setShowLogModal(false)}
         form={form} f={f}
-        proofFile={proofFile} setProofFile={setProofFile}
+        proofFiles={proofFiles} setProofFiles={setProofFiles}
         logStep={logStep} setLogStep={setLogStep}
         allocations={allocations} setAlloc={setAlloc} applyCurrentMonth={applyCurrentMonth}
         remaining={remaining}
@@ -489,8 +497,11 @@ export default function Payments() {
         show={showEditModal} editingTxn={editingTxn}
         onClose={() => setShowEditModal(false)}
         form={form} f={f}
-        proofFile={proofFile} setProofFile={setProofFile}
-        saving={saving} uploading={uploading}
+        proofs={editingTxn?.proofs || []}
+        uploading={uploading}
+        saving={saving}
+        onAddProof={(file) => addProof(editingTxn.id, file)}
+        onDeleteProof={(proofId, fileUrl) => deleteProof(proofId, fileUrl, editingTxn.id)}
         onSave={handleSaveEdit}
       />
 

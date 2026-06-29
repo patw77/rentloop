@@ -212,24 +212,24 @@ export default function Dashboard() {
           <div className="flex items-center gap-2 text-gray-400 mb-1"><Users size={14} /><span className="text-xs">Tenants</span></div>
           <div className="text-xl font-semibold text-gray-900">{activeTenants.length}</div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
+        <div className="bg-white border border-gray-200 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><Coins size={14} /><span className="text-xs">Collected</span></div>
-          <div className="text-xl font-semibold text-green-600">₱{collectedThisYear.toLocaleString()}</div>
-          <div className="text-xs text-gray-400 mt-0.5">of ₱{expectedThisYear.toLocaleString()}</div>
+          <div className="text-xl font-semibold text-green-600 truncate">₱{collectedThisYear.toLocaleString()}</div>
+          <div className="text-xs text-gray-400 mt-0.5 truncate">of ₱{expectedThisYear.toLocaleString()}</div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
+        <div className="bg-white border border-gray-200 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><AlertCircle size={14} /><span className="text-xs">Overdue</span></div>
           <div className={`text-xl font-semibold ${overdueAcrossYear.length > 0 ? 'text-red-500' : 'text-green-600'}`}>
             {overdueAcrossYear.length}
           </div>
           <div className="text-xs text-gray-400 mt-0.5">{overdueAcrossYear.length > 0 ? 'tenants overdue' : 'all clear'}</div>
         </div>
-        <div className="col-span-2 bg-white border border-gray-200 rounded-xl p-4">
+        <div className="col-span-2 bg-white border border-gray-200 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><TrendingUp size={14} /><span className="text-xs">Net income</span></div>
-          <div className={`text-xl font-semibold ${netIncome >= 0 ? 'text-green-600' : 'text-red-500'}`}>
+          <div className={`text-xl font-semibold truncate ${netIncome >= 0 ? 'text-green-600' : 'text-red-500'}`}>
             ₱{netIncome.toLocaleString()}
           </div>
-          <div className="text-xs text-gray-400 mt-0.5">after ₱{totalExpensesThisYear.toLocaleString()} expenses</div>
+          <div className="text-xs text-gray-400 mt-0.5 truncate">after ₱{totalExpensesThisYear.toLocaleString()} expenses</div>
         </div>
       </div>
 
@@ -243,30 +243,30 @@ export default function Dashboard() {
           <div className="flex items-center gap-2 text-gray-400 mb-1"><Users size={14} /><span className="text-xs">Tenants</span></div>
           <div className="text-xl font-semibold text-gray-900">{activeTenants.length}</div>
         </div>
-        <div className="bg-gray-50 rounded-xl p-4">
+        <div className="bg-gray-50 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><Coins size={14} /><span className="text-xs">Collected this year</span></div>
-          <div className="text-xl font-semibold text-green-600">₱{collectedThisYear.toLocaleString()}</div>
-          <div className="text-xs text-gray-400 mt-0.5">of ₱{expectedThisYear.toLocaleString()} expected</div>
+          <div className="text-xl font-semibold text-green-600 truncate">₱{collectedThisYear.toLocaleString()}</div>
+          <div className="text-xs text-gray-400 mt-0.5 truncate">of ₱{expectedThisYear.toLocaleString()} expected</div>
         </div>
-        <div className="bg-gray-50 rounded-xl p-4">
+        <div className="bg-gray-50 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><AlertCircle size={14} /><span className="text-xs">Overdue (all months)</span></div>
           <div className={`text-xl font-semibold ${overdueAcrossYear.length > 0 ? 'text-red-500' : 'text-green-600'}`}>
             {overdueAcrossYear.length}
           </div>
         </div>
-        <div className="bg-gray-50 rounded-xl p-4">
+        <div className="bg-gray-50 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><TrendingUp size={14} /><span className="text-xs">Net income</span></div>
-          <div className={`text-xl font-semibold ${netIncome >= 0 ? 'text-green-600' : 'text-red-500'}`}>
+          <div className={`text-xl font-semibold truncate ${netIncome >= 0 ? 'text-green-600' : 'text-red-500'}`}>
             ₱{netIncome.toLocaleString()}
           </div>
-          <div className="text-xs text-gray-400 mt-0.5">after ₱{totalExpensesThisYear.toLocaleString()} expenses</div>
+          <div className="text-xs text-gray-400 mt-0.5 truncate">after ₱{totalExpensesThisYear.toLocaleString()} expenses</div>
         </div>
       </div>
 
       {comingUp.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex items-start gap-2 mb-4">
           <Clock size={16} className="text-amber-500 mt-0.5 flex-shrink-0" />
-          <div className="text-sm text-amber-700">
+          <div className="text-sm text-amber-700 line-clamp-2">
             <strong>{comingUp.length} payment{comingUp.length > 1 ? 's' : ''} due soon:</strong>{' '}
             {comingUp.map((r, i) => (
               <span key={r.tenant.id}>
@@ -281,7 +281,7 @@ export default function Dashboard() {
       {leaseAlerts.length > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2 mb-4">
           <AlertCircle size={16} className="text-blue-500 mt-0.5 flex-shrink-0" />
-          <div className="text-sm text-blue-700">
+          <div className="text-sm text-blue-700 line-clamp-2">
             <strong>{leaseAlerts.length} lease{leaseAlerts.length > 1 ? 's' : ''}</strong> expiring soon or expired:{' '}
             {leaseAlerts.map((t, i) => (
               <span key={t.id}>
@@ -347,7 +347,7 @@ export default function Dashboard() {
         {overdueThisMonth.length > 0 && (
           <div className="bg-red-50 border-b border-red-100 px-5 py-2.5 flex items-start gap-2">
             <AlertCircle size={14} className="text-red-500 mt-0.5 flex-shrink-0" />
-            <div className="text-xs text-red-700">
+            <div className="text-xs text-red-700 line-clamp-2">
               <strong>{overdueThisMonth.length} overdue</strong> for {MONTHS[viewMonth - 1]}:{' '}
               {overdueThisMonth.map((r, i) => (
                 <span key={r.tenant.id}>
@@ -382,17 +382,17 @@ export default function Dashboard() {
                 <tbody>
                   {monthRows.map(r => (
                     <tr key={r.tenant.id} className="border-t border-gray-100 hover:bg-gray-50">
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-2.5">
+                      <td className="px-5 py-3 max-w-[200px]">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-green-50 flex items-center justify-center text-xs font-medium text-green-700 flex-shrink-0">
                             {initials(r.tenant.name)}
                           </div>
-                          <span className="font-medium text-gray-900">{r.tenant.name}</span>
+                          <span className="font-medium text-gray-900 truncate">{r.tenant.name}</span>
                         </div>
                       </td>
-                      <td className="px-5 py-3 text-gray-500">
-                        <div>{r.tenant.properties?.address || '—'}</div>
-                        {r.tenant.unit_label && <div className="text-xs text-gray-400">{r.tenant.unit_label}</div>}
+                      <td className="px-5 py-3 text-gray-500 max-w-[180px]">
+                        <div className="truncate">{r.tenant.properties?.address || '—'}</div>
+                        {r.tenant.unit_label && <div className="text-xs text-gray-400 truncate">{r.tenant.unit_label}</div>}
                       </td>
                       <td className="px-5 py-3 text-gray-900">₱{r.rent.toLocaleString()}</td>
                       <td className="px-5 py-3 text-gray-900">{r.totalPaid > 0 ? `₱${r.totalPaid.toLocaleString()}` : '—'}</td>
@@ -412,16 +412,16 @@ export default function Dashboard() {
             <div className="md:hidden divide-y divide-gray-100">
               {monthRows.map(r => (
                 <div key={r.tenant.id} className="px-4 py-3 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div className="w-7 h-7 rounded-full bg-green-50 flex items-center justify-center text-xs font-medium text-green-700 flex-shrink-0">
                         {initials(r.tenant.name)}
                       </div>
-                      <span className="font-medium text-gray-900 text-sm">{r.tenant.name}</span>
+                      <span className="font-medium text-gray-900 text-sm truncate">{r.tenant.name}</span>
                     </div>
                     <StatusBadge status={r.status} />
                   </div>
-                  <div className="text-xs text-gray-500 ml-9">
+                  <div className="text-xs text-gray-500 ml-9 truncate">
                     {r.tenant.properties?.address || '—'}{r.tenant.unit_label ? ` — ${r.tenant.unit_label}` : ''}
                   </div>
                   <div className="flex flex-wrap gap-3 text-xs ml-9">

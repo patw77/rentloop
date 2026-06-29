@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { exportPaymentStatement } from '../lib/exportPdf'
 import { MONTHS, getMonthsInRange } from '../utils/dateHelpers'
 import { buildMonthSummary, getRentForMonth } from '../utils/paymentStatus'
-import { signStorageUrl } from '../lib/storage'
+import { signStorageUrl, extractStoragePath } from '../lib/storage'
 
 export function usePayments() {
   const toast = useToast()
@@ -41,7 +41,7 @@ export function usePayments() {
     const [{ data: allocs }, { data: txns }, { data: allYearAllocs }, { data: tenantRenewals }] = await Promise.all([
       supabase
         .from('payment_allocations')
-        .select('*, payments(id, date_received, total_amount, ref_no, note, proof_url)')
+        .select('*, payments(id, date_received, total_amount, ref_no, note)')
         .eq('tenant_id', tenant.id)
         .eq('year', viewYear),
       supabase
@@ -67,21 +67,26 @@ export function usePayments() {
     }
     setAllocationSummary(allocSummary)
 
-    const dueDay = Number(tenant.due_day || 8)
-
-    const [allocsWithUrls, txnsWithUrls] = await Promise.all([
-      Promise.all((allocs || []).map(async a => {
-        if (!a.payments?.proof_url) return a
-        const signed = await signStorageUrl('payment-proofs', a.payments.proof_url)
-        return signed ? { ...a, payments: { ...a.payments, proof_url: signed } } : a
-      })),
-      Promise.all((txns || []).map(async t => {
-        if (!t.proof_url) return t
-        const signed = await signStorageUrl('payment-proofs', t.proof_url)
-        return signed ? { ...t, proof_url: signed } : t
+    // Fetch proofs for all transactions and build a map by payment_id
+    const txnIds = (txns || []).map(t => t.id)
+    let proofsByTxn = {}
+    if (txnIds.length > 0) {
+      const { data: proofsData } = await supabase
+        .from('payment_proofs')
+        .select('*')
+        .in('payment_id', txnIds)
+        .order('created_at', { ascending: true })
+      const signedProofs = await Promise.all((proofsData || []).map(async p => {
+        const signed = await signStorageUrl('payment-proofs', p.file_url)
+        return { ...p, file_url: signed || p.file_url }
       }))
-    ])
+      for (const p of signedProofs) {
+        if (!proofsByTxn[p.payment_id]) proofsByTxn[p.payment_id] = []
+        proofsByTxn[p.payment_id].push(p)
+      }
+    }
 
+    const dueDay = Number(tenant.due_day || 8)
     const tenancyStart = tenant.lease_start || tenant.move_in || null
     const lateFeeConfig = tenant.properties ? {
       late_fee_enabled: tenant.properties.late_fee_enabled,
@@ -89,16 +94,36 @@ export function usePayments() {
       late_fee_amount: tenant.properties.late_fee_amount,
       late_fee_grace_days: tenant.properties.late_fee_grace_days,
     } : null
+
+    // Attach proofs array to each allocation's nested payment reference
+    const allocsWithProofs = (allocs || []).map(a => ({
+      ...a,
+      payments: a.payments ? { ...a.payments, proofs: proofsByTxn[a.payment_id] || [] } : null
+    }))
+
     const summaries = MONTHS.map((name, i) => {
       const month = i + 1
-      const monthAllocs = allocsWithUrls.filter(a => a.month === month)
+      const monthAllocs = allocsWithProofs.filter(a => a.month === month)
       const monthRent = getRentForMonth(tenantRenewals || [], tenant, viewYear, month)
       const s = buildMonthSummary(month, viewYear, monthAllocs, monthRent, dueDay, tenancyStart, tenant.move_out_date || null, lateFeeConfig)
       return { ...s, name }
     })
 
     setMonthSummaries(summaries)
-    setTransactions(txnsWithUrls)
+    setTransactions((txns || []).map(t => ({ ...t, proofs: proofsByTxn[t.id] || [] })))
+  }
+
+  async function fetchProofsForPayment(paymentId) {
+    const { data } = await supabase
+      .from('payment_proofs')
+      .select('*')
+      .eq('payment_id', paymentId)
+      .order('created_at', { ascending: true })
+    const withUrls = await Promise.all((data || []).map(async p => {
+      const signed = await signStorageUrl('payment-proofs', p.file_url)
+      return { ...p, file_url: signed || p.file_url }
+    }))
+    setTransactions(prev => prev.map(t => t.id === paymentId ? { ...t, proofs: withUrls } : t))
   }
 
   function getAllocationLabel(paymentId) {
@@ -109,18 +134,39 @@ export function usePayments() {
       .join(', ')
   }
 
-  async function uploadProof(tenantId, proofFile) {
-    if (!proofFile) return null
-    setUploading(true)
-    const ext = proofFile.name.split('.').pop()
+  async function uploadProofFile(tenantId, file) {
+    const ext = file.name.split('.').pop()
     const path = `${tenantId}/payment-${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('payment-proofs').upload(path, proofFile)
-    if (error) { setUploading(false); toast('Upload failed: ' + error.message, 'error'); return null }
-    setUploading(false)
+    const { error } = await supabase.storage.from('payment-proofs').upload(path, file)
+    if (error) { toast('Upload failed: ' + error.message, 'error'); return null }
     return path
   }
 
-  async function savePayment({ form, allocations, proofFile }) {
+  async function addProof(paymentId, file) {
+    setUploading(true)
+    const path = await uploadProofFile(selectedTenant.id, file)
+    if (!path) { setUploading(false); return false }
+    const { error } = await supabase.from('payment_proofs').insert([{ payment_id: paymentId, file_url: path }])
+    setUploading(false)
+    if (error) { toast('Failed to save proof: ' + error.message, 'error'); return false }
+    toast('Proof uploaded.')
+    await fetchProofsForPayment(paymentId)
+    return true
+  }
+
+  async function deleteProof(proofId, fileUrl, paymentId) {
+    const path = extractStoragePath('payment-proofs', fileUrl)
+    if (path) {
+      const { error: removeErr } = await supabase.storage.from('payment-proofs').remove([path])
+      if (removeErr) console.error('Failed to remove proof from storage:', removeErr)
+    }
+    const { error } = await supabase.from('payment_proofs').delete().eq('id', proofId)
+    if (error) { toast('Error deleting proof: ' + error.message, 'error'); return }
+    toast('Proof removed.')
+    await fetchProofsForPayment(paymentId)
+  }
+
+  async function savePayment({ form, allocations, proofFiles = [] }) {
     if (!form.date_received || !form.total_amount) {
       toast('Date and amount are required.', 'error')
       return false
@@ -132,9 +178,6 @@ export function usePayments() {
     }
     setSaving(true)
 
-    let proofPath = null
-    if (proofFile) proofPath = await uploadProof(selectedTenant.id, proofFile)
-
     const { data: pmt, error } = await supabase
       .from('payments')
       .insert([{
@@ -142,7 +185,6 @@ export function usePayments() {
         date_received: form.date_received,
         total_amount: Number(form.total_amount),
         ref_no: form.ref_no || null,
-        proof_url: proofPath,
         note: form.note || null
       }])
       .select()
@@ -166,48 +208,54 @@ export function usePayments() {
       if (allocError) toast('Payment saved but allocations failed: ' + allocError.message, 'error')
     }
 
+    if (proofFiles.length > 0) {
+      setUploading(true)
+      for (const file of proofFiles) {
+        const path = await uploadProofFile(selectedTenant.id, file)
+        if (path) await supabase.from('payment_proofs').insert([{ payment_id: pmt.id, file_url: path }])
+      }
+      setUploading(false)
+    }
+
     setSaving(false)
     toast('Payment logged.')
     fetchPaymentData(selectedTenant)
     return true
   }
 
-  async function saveEdit({ editingTxn, form, proofFile }) {
+  async function saveEdit({ editingTxn, form }) {
     if (!form.date_received || !form.total_amount) {
       toast('Date and amount are required.', 'error')
       return false
     }
     setSaving(true)
 
-    const updateData = {
-      date_received: form.date_received,
-      total_amount: Number(form.total_amount),
-      ref_no: form.ref_no || null,
-      note: form.note || null,
-    }
-    if (proofFile) {
-      const newPath = await uploadProof(selectedTenant.id, proofFile)
-      if (newPath) updateData.proof_url = newPath
-    }
-
     const { error } = await supabase
       .from('payments')
-      .update(updateData)
+      .update({
+        date_received: form.date_received,
+        total_amount: Number(form.total_amount),
+        ref_no: form.ref_no || null,
+        note: form.note || null,
+      })
       .eq('id', editingTxn.id)
 
-    if (error) {
-      toast('Error: ' + error.message, 'error')
-      setSaving(false)
-      return false
-    }
-
     setSaving(false)
+    if (error) { toast('Error: ' + error.message, 'error'); return false }
     toast('Transaction updated.')
     fetchPaymentData(selectedTenant)
     return true
   }
 
   async function deleteTransaction(txn) {
+    const proofsForTxn = txn.proofs || []
+    if (proofsForTxn.length > 0) {
+      const paths = proofsForTxn.map(p => extractStoragePath('payment-proofs', p.file_url)).filter(Boolean)
+      if (paths.length > 0) {
+        const { error: removeErr } = await supabase.storage.from('payment-proofs').remove(paths)
+        if (removeErr) console.error('Failed to remove proof files from storage:', removeErr)
+      }
+    }
     const { error } = await supabase.from('payments').delete().eq('id', txn.id)
     if (error) { toast('Error deleting payment: ' + error.message, 'error'); return }
     toast('Payment removed.')
@@ -237,7 +285,7 @@ export function usePayments() {
     const [{ data: allAllocs }, { data: allTxns }, { data: exportRenewals }] = await Promise.all([
       supabase
         .from('payment_allocations')
-        .select('*, payments(id, date_received, total_amount, ref_no, note, proof_url)')
+        .select('*, payments(id, date_received, total_amount, ref_no, note)')
         .eq('tenant_id', selectedTenant.id),
       supabase
         .from('payments')
@@ -301,5 +349,6 @@ export function usePayments() {
     saving, uploading, exporting,
     getAllocationLabel,
     savePayment, saveEdit, deleteTransaction, deleteAllocation, handleExport,
+    addProof, deleteProof,
   }
 }

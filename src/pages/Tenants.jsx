@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useTenants } from '../hooks/useTenants'
 import { formatDate } from '../utils/dateHelpers'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
+import { useToast } from '../components/Toast'
 import { Users, Plus, Eye, Trash2, Pencil, Upload, FileText, X, RefreshCw, Archive, RotateCcw } from 'lucide-react'
 
 function DateInput({ label, value, onChange }) {
@@ -23,7 +24,7 @@ function InfoRow({ label, value }) {
   return (
     <div>
       <label className="block text-xs font-medium text-gray-500 mb-1">{label}</label>
-      <div className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-800 min-h-[36px]">
+      <div className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-800 min-h-[36px] truncate">
         {value || '—'}
       </div>
     </div>
@@ -58,12 +59,13 @@ const ID_TYPES = ['PhilSys', 'Passport', "Driver's license", 'SSS', 'GSIS', "Vot
 const DOC_TYPES = ['Signed contract', 'Lease agreement', 'Renewal agreement', 'Acknowledgment receipt', 'House rules', 'Other']
 
 export default function Tenants() {
+  const toast = useToast()
   const {
-    tenants, properties, documents, renewals, tenantNotes,
+    tenants, properties, documents, idProofs, renewals, tenantNotes,
     loading, saving, uploading,
-    fetchDocs, fetchRenewals, fetchTenantNotes,
+    fetchDocs, fetchIdProofs, fetchRenewals, fetchTenantNotes,
     addTenant, saveTenant, deleteTenant, returnDeposit,
-    doUploadId, doUploadDoc, deleteDoc, deleteIdProof,
+    addIdProof, deleteIdProof, doUploadDoc, deleteDoc,
     saveRenewal, getTenantCounts,
     archiveTenant, reactivateTenant,
     addTenantNote, deleteTenantNote,
@@ -82,8 +84,10 @@ export default function Tenants() {
   const [showRenewModal, setShowRenewModal] = useState(false)
   const [selected, setSelected] = useState(null)
 
-  const [idFile, setIdFile] = useState(null)
-  const [docFile, setDocFile] = useState(null)
+  const [idFiles, setIdFiles] = useState([])
+  const [editIdFiles, setEditIdFiles] = useState([])
+  const [docFiles, setDocFiles] = useState([])
+  const [editDocFiles, setEditDocFiles] = useState([])
   const [docName, setDocName] = useState('')
   const [docType, setDocType] = useState('Signed contract')
 
@@ -109,8 +113,8 @@ export default function Tenants() {
 
   function openAdd(presetPropertyId = null) {
     setForm({ name: '', phone: '', email: '', property_id: presetPropertyId || properties[0]?.id || '', id_type: 'PhilSys', move_in: '', lease_start: '', lease_end: '', deposit_amount: '', deposit_date: '', rent: '', due_day: '', unit_label: '' })
-    setIdFile(null)
-    setDocFile(null)
+    setIdFiles([])
+    setDocFiles([])
     setDocName('')
     setDocType('Signed contract')
     setShowAddModal(true)
@@ -129,6 +133,7 @@ export default function Tenants() {
     setSelected(t)
     setNewNoteContent('')
     await Promise.all([
+      fetchIdProofs(t.id),
       fetchDocs(t.id),
       fetchRenewals(t.id),
       fetchTenantNotes(t.id),
@@ -145,8 +150,8 @@ export default function Tenants() {
       deposit_amount: selected.deposit_amount || '', deposit_date: selected.deposit_date || '',
       rent: selected.rent || '', due_day: selected.due_day || '', unit_label: selected.unit_label || '',
     })
-    setIdFile(null)
-    setDocFile(null)
+    setEditIdFiles([])
+    setEditDocFiles([])
     setDocName('')
     setDocType('Signed contract')
     setShowViewModal(false)
@@ -163,12 +168,28 @@ export default function Tenants() {
     setShowRenewModal(true)
   }
 
+  function validateTenantAmounts(f) {
+    const rent = Number(f.rent)
+    const dep = Number(f.deposit_amount)
+    if (f.rent !== '' && (rent < 0 || rent > 100_000_000)) {
+      toast('Monthly rent must be between ₱0 and ₱100,000,000.', 'error')
+      return false
+    }
+    if (f.deposit_amount !== '' && (dep < 0 || dep > 100_000_000)) {
+      toast('Deposit amount must be between ₱0 and ₱100,000,000.', 'error')
+      return false
+    }
+    return true
+  }
+
   async function handleAddTenant() {
-    const ok = await addTenant({ form, idFile, docFile, docName, docType })
-    if (ok) setShowAddModal(false)
+    if (!validateTenantAmounts(form)) return
+    const ok = await addTenant({ form, idFiles, docFiles, docName, docType })
+    if (ok) { setShowAddModal(false); setIdFiles([]); setDocFiles([]) }
   }
 
   async function handleSaveTenant() {
+    if (!validateTenantAmounts(form)) return
     const ok = await saveTenant({ selected, form })
     if (ok) setShowEditModal(false)
   }
@@ -190,9 +211,17 @@ export default function Tenants() {
     await deleteDoc(docId, fileUrl, selected.id)
   }
 
-  async function handleDeleteIdProof() {
+  async function handleDeleteIdProof(proofId, fileUrl) {
     if (!confirm('Remove this ID proof?')) return
-    await deleteIdProof(selected.id, selected.id_proof_url)
+    await deleteIdProof(proofId, fileUrl, selected.id)
+  }
+
+  async function handleUploadIdProof() {
+    if (!editIdFiles.length) return
+    for (const file of editIdFiles) {
+      await addIdProof(selected.id, file, false)
+    }
+    setEditIdFiles([])
   }
 
   async function handleReturnDeposit() {
@@ -210,6 +239,13 @@ export default function Tenants() {
   }
 
   async function handleSaveRenewal() {
+    if (renewForm.new_rent !== '') {
+      const rent = Number(renewForm.new_rent)
+      if (rent < 0 || rent > 100_000_000) {
+        toast('New monthly rent must be between ₱0 and ₱100,000,000.', 'error')
+        return
+      }
+    }
     const ok = await saveRenewal({ selected, renewForm })
     if (ok) {
       setShowRenewModal(false)
@@ -284,7 +320,7 @@ export default function Tenants() {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">Monthly rent (₱)</label>
-          <input type="number" placeholder="0"
+          <input type="number" placeholder="0" min="0" max="100000000"
             className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             value={form.rent} onChange={e => updateForm('rent', e.target.value)} />
         </div>
@@ -321,7 +357,7 @@ export default function Tenants() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Amount (₱)</label>
-            <input type="number" placeholder="0"
+            <input type="number" placeholder="0" min="0" max="100000000"
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
               value={form.deposit_amount} onChange={e => updateForm('deposit_amount', e.target.value)} />
           </div>
@@ -335,11 +371,11 @@ export default function Tenants() {
     <div className="px-5 pb-5 space-y-4 border-t border-gray-100 pt-4">
       <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Attachments (optional)</p>
       <div>
-        <label className="block text-xs font-medium text-gray-500 mb-1">ID proof</label>
-        <input type="file" accept="image/*,application/pdf"
+        <label className="block text-xs font-medium text-gray-500 mb-1">ID proof(s)</label>
+        <input type="file" accept="image/*,application/pdf" multiple
           className="w-full text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
-          onChange={e => setIdFile(e.target.files[0])} />
-        {idFile && <p className="text-xs text-green-600 mt-1">✓ {idFile.name}</p>}
+          onChange={e => setIdFiles(Array.from(e.target.files))} />
+        {idFiles.length > 0 && <p className="text-xs text-green-600 mt-1">✓ {idFiles.length} file(s) selected</p>}
       </div>
       <div className="space-y-2">
         <label className="block text-xs font-medium text-gray-500">Document (contract, agreement, etc.)</label>
@@ -350,10 +386,10 @@ export default function Tenants() {
         <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           placeholder="Document name (e.g. Signed lease June 2026)"
           value={docName} onChange={e => setDocName(e.target.value)} />
-        <input type="file" accept="image/*,application/pdf"
+        <input type="file" accept="image/*,application/pdf" multiple
           className="w-full text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
-          onChange={e => setDocFile(e.target.files[0])} />
-        {docFile && <p className="text-xs text-green-600 mt-1">✓ {docFile.name}</p>}
+          onChange={e => setDocFiles(Array.from(e.target.files))} />
+        {docFiles.length > 0 && <p className="text-xs text-green-600 mt-1">✓ {docFiles.length} file(s) selected</p>}
       </div>
     </div>
   )
@@ -418,16 +454,16 @@ export default function Tenants() {
               <tbody>
                 {filteredTenants.map(t => (
                   <tr key={t.id} className="border-t border-gray-100 hover:bg-gray-50">
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-2.5">
+                    <td className="px-5 py-3 max-w-[220px]">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-8 h-8 rounded-full bg-green-50 flex items-center justify-center text-xs font-medium text-green-700 flex-shrink-0">
                           {initials(t.name)}
                         </div>
-                        <span className="font-medium text-gray-900">{t.name}</span>
+                        <span className="font-medium text-gray-900 truncate">{t.name}</span>
                       </div>
                     </td>
-                    <td className="px-5 py-3 text-gray-500">{t.phone}</td>
-                    <td className="px-5 py-3 text-gray-500">{t.properties?.address || '—'}</td>
+                    <td className="px-5 py-3 text-gray-500 whitespace-nowrap">{t.phone}</td>
+                    <td className="px-5 py-3 text-gray-500 max-w-[200px]"><div className="truncate">{t.properties?.address || '—'}</div></td>
                     <td className="px-5 py-3 text-gray-500">{formatDate(t.lease_end)}</td>
                     <td className="px-5 py-3">{t.is_archived ? <ArchiveBadge /> : <LeaseBadge tenant={t} />}</td>
                     <td className="px-5 py-3 text-right">
@@ -509,9 +545,9 @@ export default function Tenants() {
                   <div className="w-12 h-12 rounded-full bg-green-50 flex items-center justify-center text-lg font-medium text-green-700 flex-shrink-0">
                     {initials(selected.name)}
                   </div>
-                  <div>
-                    <div className="font-semibold text-gray-900">{selected.name}</div>
-                    <div className="text-xs text-gray-400">{selected.properties?.address || 'No property assigned'}</div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-gray-900 truncate">{selected.name}</div>
+                    <div className="text-xs text-gray-400 truncate">{selected.properties?.address || 'No property assigned'}</div>
                     <div className="mt-1">{selected.is_archived ? <ArchiveBadge /> : <LeaseBadge tenant={selected} />}</div>
                   </div>
                 </div>
@@ -613,14 +649,18 @@ export default function Tenants() {
                 )}
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-medium text-gray-500">ID proof</label>
-                  {selected.id_proof_url ? (
-                    <a href={selected.id_proof_url} target="_blank" rel="noreferrer"
-                      className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 text-sm text-green-600 hover:bg-gray-50">
-                      <FileText size={14} /> {selected.id_proof_name || 'View ID proof'}
-                    </a>
+                  <label className="block text-xs font-medium text-gray-500">ID proof(s)</label>
+                  {idProofs.length === 0 ? (
+                    <div className="border border-dashed border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-400">No ID proofs uploaded</div>
                   ) : (
-                    <div className="border border-dashed border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-400">No ID proof uploaded</div>
+                    <div className="space-y-2">
+                      {idProofs.map(p => (
+                        <a key={p.id} href={p.file_url} target="_blank" rel="noreferrer"
+                          className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 text-sm text-green-600 hover:bg-gray-50">
+                          <FileText size={14} /> {p.file_name || 'View ID proof'}
+                        </a>
+                      ))}
+                    </div>
                   )}
                 </div>
 
@@ -712,26 +752,30 @@ export default function Tenants() {
                 <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Attachments</p>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-medium text-gray-500">ID proof</label>
-                  {selected.id_proof_url && (
-                    <div className="flex items-center justify-between border border-gray-200 rounded-lg px-3 py-2">
-                      <a href={selected.id_proof_url} target="_blank" rel="noreferrer"
-                        className="flex items-center gap-2 text-sm text-green-600 hover:underline">
-                        <FileText size={14} /> {selected.id_proof_name || 'Current ID proof'}
-                      </a>
-                      <button onClick={handleDeleteIdProof} className="text-gray-300 hover:text-red-400 ml-3">
-                        <X size={14} />
-                      </button>
+                  <label className="block text-xs font-medium text-gray-500">ID proof(s)</label>
+                  {idProofs.length > 0 && (
+                    <div className="space-y-2">
+                      {idProofs.map(p => (
+                        <div key={p.id} className="flex items-center justify-between border border-gray-200 rounded-lg px-3 py-2">
+                          <a href={p.file_url} target="_blank" rel="noreferrer"
+                            className="flex items-center gap-2 text-sm text-green-600 hover:underline">
+                            <FileText size={14} /> {p.file_name || 'ID proof'}
+                          </a>
+                          <button onClick={() => handleDeleteIdProof(p.id, p.file_url)} className="text-gray-300 hover:text-red-400 ml-3">
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                   <div className="flex items-center gap-2">
-                    <input type="file" accept="image/*,application/pdf"
+                    <input type="file" accept="image/*,application/pdf" multiple
                       className="flex-1 text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
-                      onChange={e => setIdFile(e.target.files[0])} />
-                    {idFile && (
-                      <button onClick={() => doUploadId(selected.id, idFile, false)} disabled={uploading}
+                      onChange={e => setEditIdFiles(Array.from(e.target.files))} />
+                    {editIdFiles.length > 0 && (
+                      <button onClick={handleUploadIdProof} disabled={uploading}
                         className="flex items-center gap-1 px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 whitespace-nowrap">
-                        <Upload size={12} /> {uploading ? 'Uploading...' : 'Upload'}
+                        <Upload size={12} /> {uploading ? 'Uploading...' : `Upload ${editIdFiles.length > 1 ? `(${editIdFiles.length})` : ''}`}
                       </button>
                     )}
                   </div>
@@ -766,13 +810,18 @@ export default function Tenants() {
                     placeholder="Document name"
                     value={docName} onChange={e => setDocName(e.target.value)} />
                   <div className="flex items-center gap-2">
-                    <input type="file" accept="image/*,application/pdf"
+                    <input type="file" accept="image/*,application/pdf" multiple
                       className="flex-1 text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
-                      onChange={e => setDocFile(e.target.files[0])} />
-                    {docFile && (
-                      <button onClick={() => doUploadDoc(selected.id, docFile, docName, docType, false)} disabled={uploading}
+                      onChange={e => setEditDocFiles(Array.from(e.target.files))} />
+                    {editDocFiles.length > 0 && (
+                      <button onClick={async () => {
+                        for (const file of editDocFiles) {
+                          await doUploadDoc(selected.id, file, docName || file.name, docType, false)
+                        }
+                        setEditDocFiles([])
+                      }} disabled={uploading}
                         className="flex items-center gap-1 px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 whitespace-nowrap">
-                        <Upload size={12} /> {uploading ? 'Uploading...' : 'Upload'}
+                        <Upload size={12} /> {uploading ? 'Uploading...' : editDocFiles.length > 1 ? `Upload (${editDocFiles.length})` : 'Upload'}
                       </button>
                     )}
                   </div>

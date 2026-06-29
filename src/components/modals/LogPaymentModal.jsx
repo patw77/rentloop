@@ -3,7 +3,7 @@ import { MONTHS } from '../../utils/dateHelpers'
 
 export default function LogPaymentModal({
   show, onClose,
-  form, f, proofFile, setProofFile,
+  form, f, proofFiles, setProofFiles,
   logStep, setLogStep,
   allocations, setAlloc, applyCurrentMonth,
   remaining, allocYear, setAllocYear,
@@ -48,7 +48,7 @@ export default function LogPaymentModal({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-500 mb-1">Total amount (₱)</label>
-                  <input type="number"
+                  <input type="number" min="0" max="100000000"
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                     placeholder="0" value={form.total_amount} onChange={e => f('total_amount', e.target.value)} />
                 </div>
@@ -61,11 +61,11 @@ export default function LogPaymentModal({
                   value={form.ref_no} onChange={e => f('ref_no', e.target.value)} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Upload screenshot (optional)</label>
-                <input type="file" accept="image/*"
+                <label className="block text-xs font-medium text-gray-500 mb-1">Upload proof(s) (optional)</label>
+                <input type="file" accept="image/*,application/pdf" multiple
                   className="w-full text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-gray-200 file:text-xs file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100"
-                  onChange={e => setProofFile(e.target.files[0])} />
-                {proofFile && <p className="text-xs text-green-600 mt-1">✓ {proofFile.name}</p>}
+                  onChange={e => setProofFiles(Array.from(e.target.files))} />
+                {proofFiles.length > 0 && <p className="text-xs text-green-600 mt-1">✓ {proofFiles.length} file(s) selected</p>}
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">Note (optional)</label>
@@ -134,7 +134,7 @@ export default function LogPaymentModal({
                     return (
                       <div key={key} className={`flex items-center gap-3 rounded-lg px-2 py-1 ${hasValue ? 'bg-green-50' : ''}`}>
                         <label className="text-sm text-gray-600 w-28 flex-shrink-0">{label}</label>
-                        <input type="number" min="0"
+                        <input type="number" min="0" max="100000000"
                           className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                           placeholder="0"
                           value={allocations[key] || ''}
@@ -165,6 +165,11 @@ export default function LogPaymentModal({
               onClick={() => {
                 if (!form.date_received || !form.total_amount) {
                   toast('Date and amount are required.', 'error')
+                  return
+                }
+                const amt = Number(form.total_amount)
+                if (amt < 0 || amt > 100_000_000) {
+                  toast('Amount must be between ₱0 and ₱100,000,000.', 'error')
                   return
                 }
                 setLogStep(2)
