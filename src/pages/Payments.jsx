@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { usePayments } from '../hooks/usePayments'
-import { MONTHS, toISODate } from '../utils/dateHelpers'
+import { toISODate } from '../utils/dateHelpers'
+import { countsTowardOutstanding } from '../utils/paymentStatus'
 import LogPaymentModal from '../components/modals/LogPaymentModal'
 import EditTransactionModal from '../components/modals/EditTransactionModal'
 import ExportStatementModal from '../components/modals/ExportStatementModal'
@@ -13,9 +14,12 @@ function StatusBadge({ status }) {
     late:    'bg-amber-50 text-amber-700',
     partial: 'bg-blue-50 text-blue-700',
     unpaid:  'bg-red-50 text-red-600',
+    due:     'bg-slate-100 text-slate-600',
+    advance: 'bg-indigo-50 text-indigo-600',
+    outOfTerm: 'bg-orange-50 text-orange-700',
     future:  'bg-gray-100 text-gray-400',
   }
-  const labels = { paid:'Paid', late:'Late', partial:'Partial', unpaid:'Unpaid', future:'—' }
+  const labels = { paid:'Paid', late:'Late', partial:'Partial', unpaid:'Unpaid', due:'Due', advance:'Advance', outOfTerm:'Out of term', future:'—' }
   return (
     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${styles[status]||styles.unpaid}`}>
       {labels[status]||'Unpaid'}
@@ -53,7 +57,7 @@ export default function Payments() {
     monthSummaries, transactions,
     loading, viewYear, setViewYear,
     saving, uploading, exporting,
-    getAllocationLabel,
+    getAllocationLabel, getMonthSummariesForYear,
     savePayment, saveEdit, deleteTransaction, deleteAllocation, handleExport,
     addProof, deleteProof,
   } = usePayments()
@@ -166,9 +170,9 @@ export default function Payments() {
   }
 
   const availableYears = Array.from({ length: (new Date().getFullYear() + 1) - 2025 + 1 }, (_, i) => 2025 + i)
-  const allocMonthOptions = MONTHS.map((name, i) => ({ month: i + 1, year: allocYear, label: name }))
+  const allocMonthSummaries = showLogModal ? getMonthSummariesForYear(allocYear) : []
 
-  const outstanding = monthSummaries.filter(m => !m.isFuture).reduce((s, m) => s + Math.max(m.balance, 0), 0)
+  const outstanding = monthSummaries.filter(countsTowardOutstanding).reduce((s, m) => s + Math.max(m.balance, 0), 0)
   const totalCollected = monthSummaries.reduce((s, m) => s + m.totalPaid, 0)
   const unpaidCount = monthSummaries.filter(m => m.status === 'unpaid').length
   const partialCount = monthSummaries.filter(m => m.status === 'partial').length
@@ -311,8 +315,12 @@ export default function Payments() {
                     </div>
                     <div className="text-right hidden sm:block">
                       <div className="text-xs text-gray-400">Balance</div>
-                      <div className={`text-sm font-medium ${m.balance > 0 && !m.isFuture ? 'text-red-500' : 'text-green-600'}`}>
-                        {m.isFuture ? '—' : m.balance > 0 ? `₱${m.balance.toLocaleString()}` : '—'}
+                      <div className={`text-sm font-medium ${
+                        m.balance > 0 && countsTowardOutstanding(m) ? 'text-red-500'
+                        : m.status === 'due' ? 'text-gray-600'
+                        : 'text-green-600'
+                      }`}>
+                        {m.notApplicable ? '—' : m.balance > 0 ? `₱${m.balance.toLocaleString()}` : '—'}
                       </div>
                     </div>
                     <div className="text-gray-400">
@@ -486,9 +494,7 @@ export default function Payments() {
         allocations={allocations} setAlloc={setAlloc} applyCurrentMonth={applyCurrentMonth}
         remaining={remaining}
         allocYear={allocYear} setAllocYear={setAllocYear}
-        availableYears={availableYears} allocMonthOptions={allocMonthOptions}
-        monthSummaries={monthSummaries} selectedTenant={selectedTenant}
-        viewYear={viewYear}
+        availableYears={availableYears} allocMonthSummaries={allocMonthSummaries}
         saving={saving} uploading={uploading}
         onSave={handleSavePayment}
       />

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { MONTHS, clampDueDay } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth } from '../utils/paymentStatus'
+import { buildMonthSummary, getRentForMonth, resolveMoveOutDate } from '../utils/paymentStatus'
 import { CalendarDays } from 'lucide-react'
 
 const STATUS_DOT = {
@@ -11,6 +11,7 @@ const STATUS_DOT = {
   late:    'bg-amber-400',
   partial: 'bg-blue-400',
   unpaid:  'bg-red-400',
+  due:     'bg-slate-400',
 }
 
 const STATUS_STYLES = {
@@ -18,9 +19,10 @@ const STATUS_STYLES = {
   late:    'bg-amber-50 text-amber-700',
   partial: 'bg-blue-50 text-blue-700',
   unpaid:  'bg-red-50 text-red-600',
+  due:     'bg-slate-100 text-slate-600',
 }
 
-const STATUS_LABELS = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid' }
+const STATUS_LABELS = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', due: 'Due' }
 
 function StatusBadge({ status }) {
   return (
@@ -99,8 +101,8 @@ export default function Calendar() {
     const myAllocs = allocsByTenant[t.id] || []
     const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, year, month)
     const tenancyStart = t.lease_start || t.move_in || null
-    const { status, isFuture } = buildMonthSummary(month, year, myAllocs, rent, dueDay, tenancyStart, t.move_out_date || null)
-    if (isFuture) continue
+    const { status, notApplicable } = buildMonthSummary(month, year, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
+    if (notApplicable) continue
     if (!tenantDayMap[clampedDay]) tenantDayMap[clampedDay] = []
     tenantDayMap[clampedDay].push({ tenant: t, status })
   }
@@ -198,7 +200,7 @@ export default function Calendar() {
 
           {/* Legend */}
           <div className="flex flex-wrap items-center gap-3 mt-3 px-1">
-            {[['bg-green-500', 'Paid'], ['bg-amber-400', 'Late'], ['bg-blue-400', 'Partial'], ['bg-red-400', 'Unpaid']].map(([color, label]) => (
+            {[['bg-green-500', 'Paid'], ['bg-amber-400', 'Late'], ['bg-blue-400', 'Partial'], ['bg-red-400', 'Unpaid'], ['bg-slate-400', 'Due']].map(([color, label]) => (
               <span key={label} className="flex items-center gap-1.5 text-xs text-gray-400">
                 <span className={`w-2 h-2 rounded-full ${color} flex-shrink-0`} />
                 {label}

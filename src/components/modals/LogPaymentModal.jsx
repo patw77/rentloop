@@ -8,20 +8,12 @@ export default function LogPaymentModal({
   logStep, setLogStep,
   allocations, setAlloc, applyCurrentMonth,
   remaining, allocYear, setAllocYear,
-  availableYears, allocMonthOptions,
-  monthSummaries, selectedTenant, viewYear,
+  availableYears, allocMonthSummaries,
   saving, uploading,
   onSave,
 }) {
   const toast = useToast()
   useLockBodyScroll(show)
-
-  const tenancyStart = selectedTenant?.lease_start || selectedTenant?.move_in || null
-  function isBeforeTenancy(month, year) {
-    if (!tenancyStart) return false
-    const [sy, sm, sd] = tenancyStart.split('-').map(Number)
-    return new Date(year, month, 0) < new Date(sy, sm - 1, sd)
-  }
 
   if (!show) return null
 
@@ -117,34 +109,30 @@ export default function LogPaymentModal({
                   </div>
                 </div>
                 <div className="space-y-2">
-                  {allocMonthOptions.map(({ month, year, label }) => {
-                    const key = `${year}-${month}`
-                    const beforeTenancy = isBeforeTenancy(month, year)
-                    if (beforeTenancy) {
-                      return (
-                        <div key={key} className="flex items-center gap-3 rounded-lg px-2 py-1 opacity-40 pointer-events-none">
-                          <span className="text-sm text-gray-400 w-28 flex-shrink-0">{label}</span>
-                          <div className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm text-gray-400 bg-gray-50">—</div>
-                          <span className="text-xs text-gray-400 w-24 flex-shrink-0 text-right">before tenancy</span>
-                        </div>
-                      )
-                    }
-                    const monthData = year === viewYear ? monthSummaries.find(m => m.month === month) : null
-                    const rent = Number(selectedTenant.rent || 0)
-                    const currentBalance = monthData ? Math.max(monthData.balance, 0) : rent
-                    const hasValue = allocations[key] && Number(allocations[key]) > 0
+                  {allocMonthSummaries.map(m => {
+                    const key = `${m.year}-${m.month}`
+                    // Future months stay open: advance payments are allowed.
+                    const outsideTenancy = m.isBeforeTenancy || m.isAfterMoveOut
+                    const hasValue = !outsideTenancy && Number(allocations[key]) > 0
                     return (
-                      <div key={key} className={`flex items-center gap-3 rounded-lg px-2 py-1 ${hasValue ? 'bg-green-50' : ''}`}>
-                        <label className="text-sm text-gray-600 w-28 flex-shrink-0">{label}</label>
+                      <div key={key} className={`flex items-center gap-3 rounded-lg px-2 py-1 ${hasValue ? 'bg-green-50' : ''} ${outsideTenancy ? 'opacity-60' : ''}`}>
+                        <label className={`text-sm w-28 flex-shrink-0 ${outsideTenancy ? 'text-gray-400' : 'text-gray-600'}`}>{m.name}</label>
                         <input type="number" min="0" max="100000000"
-                          className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
-                          placeholder="0"
-                          value={allocations[key] || ''}
-                          onChange={e => setAlloc(month, year, e.target.value)} />
+                          disabled={outsideTenancy}
+                          className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
+                          placeholder={outsideTenancy ? '—' : '0'}
+                          value={outsideTenancy ? '' : (allocations[key] || '')}
+                          onChange={e => setAlloc(m.month, m.year, e.target.value)} />
                         <span className="text-xs text-gray-400 flex-shrink-0 text-right" style={{ minWidth: '6rem' }}>
-                          bal ₱{currentBalance.toLocaleString()}
-                          {monthData?.lateFee > 0 && (
-                            <><br /><span className="text-amber-500">+₱{Number(monthData.lateFee).toLocaleString()} fee</span></>
+                          {outsideTenancy ? '—' : m.isFuture ? (
+                            <span className="italic text-gray-400">advance</span>
+                          ) : (
+                            <>
+                              bal ₱{Math.max(m.balance, 0).toLocaleString()}
+                              {m.lateFee > 0 && (
+                                <><br /><span className="text-amber-500">+₱{Number(m.lateFee).toLocaleString()} fee</span></>
+                              )}
+                            </>
                           )}
                         </span>
                       </div>

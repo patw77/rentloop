@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { MONTHS, MONTHS_SHORT, clampDueDay } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth } from '../utils/paymentStatus'
+import { MONTHS, MONTHS_SHORT, clampDueDay, parseLocalDate } from '../utils/dateHelpers'
+import { buildMonthSummary, getRentForMonth, resolveMoveOutDate, countsTowardOutstanding } from '../utils/paymentStatus'
 import { Building2, Users, Coins, AlertCircle, ArrowRight, TrendingUp, Clock, Calendar } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
@@ -14,9 +14,12 @@ function StatusBadge({ status }) {
     late:    'bg-amber-50 text-amber-700',
     partial: 'bg-blue-50 text-blue-700',
     unpaid:  'bg-red-50 text-red-600',
+    due:     'bg-slate-100 text-slate-600',
+    advance: 'bg-indigo-50 text-indigo-600',
+    outOfTerm: 'bg-orange-50 text-orange-700',
     future:  'bg-gray-100 text-gray-400',
   }
-  const labels = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', future: '—' }
+  const labels = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', due: 'Due', advance: 'Advance', outOfTerm: 'Out of term', future: '—' }
   return (
     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${styles[status] || styles.unpaid}`}>
       {labels[status] || 'Unpaid'}
@@ -120,11 +123,11 @@ export default function Dashboard() {
       const myAllocs = (allocsByTenant[t.id] || []).filter(a => a.month === month)
       const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, viewYear, month)
       const tenancyStart = t.lease_start || t.move_in || null
-      const { totalPaid, balance, status, isFuture } = buildMonthSummary(month, viewYear, myAllocs, rent, dueDay, tenancyStart, t.move_out_date || null)
-      const daysOverdue = !isFuture && status !== 'paid' && now > dueDate
+      const { totalPaid, balance, status, notApplicable } = buildMonthSummary(month, viewYear, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
+      const daysOverdue = countsTowardOutstanding({ notApplicable, status }) && status !== 'paid' && now > dueDate
         ? Math.floor((now - dueDate) / (1000 * 60 * 60 * 24))
         : 0
-      return { tenant: t, rent, totalPaid, balance, status, dueDate, daysOverdue, isFuture }
+      return { tenant: t, rent, totalPaid, balance, status, dueDate, daysOverdue, notApplicable }
     })
   }
 
@@ -144,7 +147,7 @@ export default function Dashboard() {
     for (const r of allRows) {
       collectedThisYear += r.totalPaid
       monthCollected += r.totalPaid
-      if (!r.isFuture) { expectedThisYear += r.rent; monthExpected += r.rent }
+      if (!r.notApplicable) { expectedThisYear += r.rent; monthExpected += r.rent }
     }
     for (const r of activeRows) {
       if (r.daysOverdue > 0) overdueAcrossYear.push(r)
@@ -157,7 +160,7 @@ export default function Dashboard() {
 
   const leaseAlerts = activeTenants.filter(t => {
     if (!t.lease_end) return false
-    const diff = (new Date(t.lease_end) - now) / (1000 * 60 * 60 * 24)
+    const diff = (parseLocalDate(t.lease_end) - now) / (1000 * 60 * 60 * 24)
     return diff <= 30
   })
 
@@ -173,8 +176,8 @@ export default function Dashboard() {
     const myAllocs = currentMonthAllocsByTenant[t.id] || []
     const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, todayY, todayM)
     const tenancyStart = t.lease_start || t.move_in || null
-    const { status, isFuture } = buildMonthSummary(todayM, todayY, myAllocs, rent, dueDay, tenancyStart, t.move_out_date || null)
-    if (isFuture || (status !== 'unpaid' && status !== 'partial')) return []
+    const { status, notApplicable } = buildMonthSummary(todayM, todayY, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
+    if (notApplicable || (status !== 'due' && status !== 'unpaid' && status !== 'partial')) return []
     return [{ tenant: t, daysUntilDue }]
   })
 
@@ -397,8 +400,12 @@ export default function Dashboard() {
                       <td className="px-5 py-3 text-gray-900">₱{r.rent.toLocaleString()}</td>
                       <td className="px-5 py-3 text-gray-900">{r.totalPaid > 0 ? `₱${r.totalPaid.toLocaleString()}` : '—'}</td>
                       <td className="px-5 py-3">
-                        <span className={r.balance > 0 && !r.isFuture ? 'text-red-500' : 'text-green-600'}>
-                          {r.isFuture ? '—' : r.balance > 0 ? `₱${r.balance.toLocaleString()}` : '—'}
+                        <span className={
+                          r.balance > 0 && countsTowardOutstanding(r) ? 'text-red-500'
+                          : r.status === 'due' ? 'text-gray-600'
+                          : 'text-green-600'
+                        }>
+                          {r.notApplicable ? '—' : r.balance > 0 ? `₱${r.balance.toLocaleString()}` : '—'}
                         </span>
                       </td>
                       <td className="px-5 py-3"><StatusBadge status={r.status} /></td>
@@ -427,8 +434,10 @@ export default function Dashboard() {
                   <div className="flex flex-wrap gap-3 text-xs ml-9">
                     <span className="text-gray-500">Rent <span className="font-medium text-gray-800">₱{r.rent.toLocaleString()}</span></span>
                     <span className="text-gray-500">Paid <span className="font-medium text-gray-800">{r.totalPaid > 0 ? `₱${r.totalPaid.toLocaleString()}` : '—'}</span></span>
-                    {!r.isFuture && r.balance > 0 && (
-                      <span className="text-red-500 font-medium">Bal ₱{r.balance.toLocaleString()}</span>
+                    {!r.notApplicable && r.balance > 0 && (
+                      <span className={`font-medium ${countsTowardOutstanding(r) ? 'text-red-500' : 'text-gray-600'}`}>
+                        Bal ₱{r.balance.toLocaleString()}
+                      </span>
                     )}
                   </div>
                 </div>

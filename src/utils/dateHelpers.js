@@ -7,8 +7,19 @@ export function formatDate(d) {
   return `${MONTHS[Number(m) - 1]} ${Number(day)}, ${y}`
 }
 
+// Date-only strings parse as UTC midnight through new Date(), skewing comparisons against local Dates.
+export function parseLocalDate(value) {
+  if (!value) return null
+  const [y, m, d] = String(value).slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return null
+  return new Date(y, m - 1, d)
+}
+
 export function toISODate(d) {
-  return d.toISOString().slice(0, 10)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
 }
 
 export function clampDueDay(year, monthIndex, dueDay) {

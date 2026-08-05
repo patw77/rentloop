@@ -1,4 +1,4 @@
-import { clampDueDay } from './dateHelpers'
+import { clampDueDay, parseLocalDate } from './dateHelpers'
 
 export function getRentForMonth(renewals, rentSrc, year, month) {
   if (!renewals || renewals.length === 0) return Number(rentSrc?.rent || 0)
@@ -17,22 +17,31 @@ export function getRentForMonth(renewals, rentSrc, year, month) {
   return Number(sorted[0].prev_rent ?? rentSrc?.rent ?? 0)
 }
 
+export function resolveMoveOutDate(tenant) {
+  return tenant?.move_out_date ?? null
+}
+
+export function countsTowardOutstanding(summary) {
+  return !summary.notApplicable && summary.status !== 'due'
+}
+
 export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenancyStart = null, moveOutDate = null, lateFeeConfig = null) {
   const totalPaid = monthAllocs.reduce((s, a) => s + Number(a.amount_allocated), 0)
   const balance = rent - totalPaid
   const clampedDay = clampDueDay(year, month - 1, dueDay)
   const dueDate = new Date(year, month - 1, clampedDay)
+  // Rent stays on time for the whole of the due day, so "overdue" starts at midnight after it.
+  const dueEnd = new Date(year, month - 1, clampedDay, 23, 59, 59, 999)
   const now = new Date()
   const isFuture = new Date(year, month - 1, 1) > now
 
   let isBeforeTenancy = false
   if (tenancyStart) {
-    const [sy, sm, sd] = tenancyStart.split('-').map(Number)
-    const startDate = new Date(sy, sm - 1, sd)
     const lastDayOfMonth = new Date(year, month, 0)
-    isBeforeTenancy = lastDayOfMonth < startDate
+    isBeforeTenancy = lastDayOfMonth < parseLocalDate(tenancyStart)
   }
 
+  // Compared by month, so the move-out month itself stays billable in full.
   let isAfterMoveOut = false
   if (moveOutDate) {
     const moveOutYM = moveOutDate.slice(0, 7)
@@ -40,13 +49,11 @@ export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenanc
     isAfterMoveOut = thisYM > moveOutYM
   }
 
-  const lastPayDate = monthAllocs.length > 0
-    ? new Date(
-        [...monthAllocs].sort((a, b) =>
-          new Date(b.payments?.date_received) - new Date(a.payments?.date_received)
-        )[0].payments?.date_received
-      )
-    : null
+  const lastReceived = monthAllocs
+    .map(a => a.payments?.date_received)
+    .filter(Boolean)
+    .sort((a, b) => b.localeCompare(a))[0]
+  const lastPayDate = parseLocalDate(lastReceived)
 
   const notApplicable = isFuture || isBeforeTenancy || isAfterMoveOut
 
@@ -54,13 +61,15 @@ export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenanc
   if (!notApplicable) {
     if (totalPaid >= rent) status = lastPayDate && lastPayDate > dueDate ? 'late' : 'paid'
     else if (totalPaid > 0) status = 'partial'
-    else status = 'unpaid'
+    else status = now <= dueEnd ? 'due' : 'unpaid'
+  } else if (totalPaid > 0) {
+    status = isFuture && !isBeforeTenancy && !isAfterMoveOut ? 'advance' : 'outOfTerm'
   }
 
   let lateFee = 0
   if (lateFeeConfig?.late_fee_enabled && !notApplicable && totalPaid < rent) {
     const graceDays = Number(lateFeeConfig.late_fee_grace_days || 0)
-    const graceDate = new Date(dueDate)
+    const graceDate = new Date(dueEnd)
     graceDate.setDate(graceDate.getDate() + graceDays)
     if (now > graceDate) {
       const amount = Number(lateFeeConfig.late_fee_amount || 0)
@@ -70,5 +79,8 @@ export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenanc
     }
   }
 
-  return { month, year, totalPaid, balance, status, allocations: monthAllocs, isFuture: notApplicable, monthRent: rent, lateFee }
+  return {
+    month, year, totalPaid, balance, status, allocations: monthAllocs, monthRent: rent, lateFee,
+    isFuture, isBeforeTenancy, isAfterMoveOut, notApplicable,
+  }
 }

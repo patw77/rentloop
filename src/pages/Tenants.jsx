@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTenants } from '../hooks/useTenants'
-import { formatDate } from '../utils/dateHelpers'
+import { formatDate, parseLocalDate } from '../utils/dateHelpers'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
 import { useToast } from '../components/Toast'
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
@@ -39,7 +39,7 @@ function initials(name) {
 
 function leaseStatus(t) {
   if (!t.lease_end) return 'active'
-  const diff = (new Date(t.lease_end) - new Date()) / (1000 * 60 * 60 * 24)
+  const diff = (parseLocalDate(t.lease_end) - new Date()) / (1000 * 60 * 60 * 24)
   if (diff < 0) return 'expired'
   if (diff <= 30) return 'expiring'
   return 'active'

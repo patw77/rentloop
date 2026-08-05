@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { MONTHS_SHORT } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth } from '../utils/paymentStatus'
+import { buildMonthSummary, getRentForMonth, resolveMoveOutDate, countsTowardOutstanding } from '../utils/paymentStatus'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { exportAnnualSummaryPdf } from '../lib/exportPdf'
 import { FileDown, ArrowLeft, Building2, Coins, AlertCircle, TrendingUp } from 'lucide-react'
@@ -74,14 +74,15 @@ export default function AnnualSummary() {
     for (const t of propTenants) {
       const dueDay = Number(t.due_day || 1)
       const tenancyStart = t.lease_start || t.move_in || null
-      const moveOutDate = t.move_out_date || null
+      const moveOutDate = resolveMoveOutDate(t)
       for (let m = 1; m <= 12; m++) {
         const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, year, m)
         const myAllocs = (allocsByTenant[t.id] || []).filter(a => a.month === m)
-        const { totalPaid, balance, isFuture, monthRent } = buildMonthSummary(
-          m, year, myAllocs, rent, dueDay, tenancyStart, moveOutDate
-        )
-        if (!isFuture) { expected += monthRent; collected += totalPaid; outstanding += Math.max(balance, 0) }
+        const s = buildMonthSummary(m, year, myAllocs, rent, dueDay, tenancyStart, moveOutDate)
+        // Advances count as collected; only months already due are expected.
+        collected += s.totalPaid
+        if (!s.notApplicable) expected += s.monthRent
+        if (countsTowardOutstanding(s)) outstanding += Math.max(s.balance, 0)
       }
     }
 
@@ -102,10 +103,11 @@ export default function AnnualSummary() {
       const tenancyStart = t.lease_start || t.move_in || null
       const myAllocs = (allocsByTenant[t.id] || []).filter(a => a.month === m)
       const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, year, m)
-      const { totalPaid, isFuture, monthRent } = buildMonthSummary(
-        m, year, myAllocs, rent, dueDay, tenancyStart, t.move_out_date || null
+      const { totalPaid, notApplicable, monthRent } = buildMonthSummary(
+        m, year, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t)
       )
-      if (!isFuture) { monthExpected += monthRent; monthCollected += totalPaid }
+      monthCollected += totalPaid
+      if (!notApplicable) { monthExpected += monthRent }
     }
     return { month: label, Collected: monthCollected, Expected: monthExpected }
   })

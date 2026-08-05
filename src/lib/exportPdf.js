@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import { countsTowardOutstanding } from '../utils/paymentStatus'
 
 function peso(n) {
   return `PHP ${Number(n || 0).toLocaleString()}`
@@ -62,8 +63,9 @@ export function exportPaymentStatement({ tenant, property, periodLabel, monthSum
   y += 10
 
   const totalPaid = safeMonthSummaries.reduce((s, m) => s + (m.totalPaid || 0), 0)
-  const totalExpected = safeMonthSummaries.filter(m => !m.isFuture).reduce((s, m) => s + (m.monthRent || 0), 0)
-  const outstanding = safeMonthSummaries.filter(m => !m.isFuture).reduce((s, m) => s + Math.max(m.balance || 0, 0), 0)
+  const totalExpected = safeMonthSummaries.filter(m => !m.notApplicable).reduce((s, m) => s + (m.monthRent || 0), 0)
+  const outstanding = safeMonthSummaries.filter(countsTowardOutstanding).reduce((s, m) => s + Math.max(m.balance || 0, 0), 0)
+  const advancePaid = safeMonthSummaries.filter(m => m.status === 'advance').reduce((s, m) => s + (m.totalPaid || 0), 0)
 
   doc.setFontSize(9)
   doc.setFont('helvetica', 'bold')
@@ -80,7 +82,18 @@ export function exportPaymentStatement({ tenant, property, periodLabel, monthSum
   doc.setFont('helvetica', 'normal')
   doc.setTextColor(60, 60, 60)
   doc.text(peso(totalPaid), valueX, y)
-  y += 10
+  y += 6
+
+  if (advancePaid > 0) {
+    doc.setFontSize(8)
+    doc.setTextColor(110, 110, 110)
+    doc.text(`includes ${peso(advancePaid)} advance`, valueX, y)
+    doc.setFontSize(9)
+    doc.setTextColor(60, 60, 60)
+    y += 6
+  }
+
+  y += 4
 
   const boxY = y - 5
   const boxHeight = 14
@@ -101,12 +114,16 @@ export function exportPaymentStatement({ tenant, property, periodLabel, monthSum
     let status = m.status === 'paid' ? 'Paid' :
                  m.status === 'late' ? 'Late' :
                  m.status === 'partial' ? 'Partial' :
+                 m.status === 'advance' ? 'Advance' :
+                 m.status === 'outOfTerm' ? 'Out of term' :
+                 m.status === 'due' ? 'Due' :
                  m.status === 'future' ? '-' : 'Unpaid'
     return [
       m.label || `${m.month}/${m.year}`,
-      peso(m.monthRent || 0),
+      !m.notApplicable ? peso(m.monthRent || 0) : '-',
       m.totalPaid > 0 ? peso(m.totalPaid) : '-',
-      !m.isFuture && m.balance > 0 ? peso(m.balance) : '-',
+      // Blank for due months, so this column reconciles with the outstanding balance box.
+      countsTowardOutstanding(m) && m.balance > 0 ? peso(m.balance) : '-',
       status
     ]
   })

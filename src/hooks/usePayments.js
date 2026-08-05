@@ -3,9 +3,19 @@ import { supabase } from '../lib/supabase'
 import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import { exportPaymentStatement } from '../lib/exportPdf'
-import { MONTHS, getMonthsInRange } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth } from '../utils/paymentStatus'
+import { MONTHS, getMonthsInRange, parseLocalDate } from '../utils/dateHelpers'
+import { buildMonthSummary, getRentForMonth, resolveMoveOutDate } from '../utils/paymentStatus'
 import { signStorageUrl, extractStoragePath } from '../lib/storage'
+
+function buildLateFeeConfig(tenant) {
+  if (!tenant?.properties) return null
+  return {
+    late_fee_enabled: tenant.properties.late_fee_enabled,
+    late_fee_type: tenant.properties.late_fee_type,
+    late_fee_amount: tenant.properties.late_fee_amount,
+    late_fee_grace_days: tenant.properties.late_fee_grace_days,
+  }
+}
 
 export function usePayments() {
   const toast = useToast()
@@ -15,6 +25,8 @@ export function usePayments() {
   const [monthSummaries, setMonthSummaries] = useState([])
   const [transactions, setTransactions] = useState([])
   const [allocationSummary, setAllocationSummary] = useState({})
+  const [allYearAllocations, setAllYearAllocations] = useState([])
+  const [renewals, setRenewals] = useState([])
   const [loading, setLoading] = useState(true)
   const [viewYear, setViewYear] = useState(new Date().getFullYear())
   const [saving, setSaving] = useState(false)
@@ -51,7 +63,7 @@ export function usePayments() {
         .order('date_received', { ascending: false }),
       supabase
         .from('payment_allocations')
-        .select('*')
+        .select('*, payments(date_received)')
         .eq('tenant_id', tenant.id),
       supabase
         .from('lease_renewals')
@@ -66,8 +78,9 @@ export function usePayments() {
       allocSummary[a.payment_id].push({ month: a.month, year: a.year, amount: Number(a.amount_allocated) })
     }
     setAllocationSummary(allocSummary)
+    setAllYearAllocations(allYearAllocs || [])
+    setRenewals(tenantRenewals || [])
 
-    // Fetch proofs for all transactions and build a map by payment_id
     const txnIds = (txns || []).map(t => t.id)
     let proofsByTxn = {}
     if (txnIds.length > 0) {
@@ -88,14 +101,8 @@ export function usePayments() {
 
     const dueDay = Number(tenant.due_day || 8)
     const tenancyStart = tenant.lease_start || tenant.move_in || null
-    const lateFeeConfig = tenant.properties ? {
-      late_fee_enabled: tenant.properties.late_fee_enabled,
-      late_fee_type: tenant.properties.late_fee_type,
-      late_fee_amount: tenant.properties.late_fee_amount,
-      late_fee_grace_days: tenant.properties.late_fee_grace_days,
-    } : null
+    const lateFeeConfig = buildLateFeeConfig(tenant)
 
-    // Attach proofs array to each allocation's nested payment reference
     const allocsWithProofs = (allocs || []).map(a => ({
       ...a,
       payments: a.payments ? { ...a.payments, proofs: proofsByTxn[a.payment_id] || [] } : null
@@ -105,12 +112,26 @@ export function usePayments() {
       const month = i + 1
       const monthAllocs = allocsWithProofs.filter(a => a.month === month)
       const monthRent = getRentForMonth(tenantRenewals || [], tenant, viewYear, month)
-      const s = buildMonthSummary(month, viewYear, monthAllocs, monthRent, dueDay, tenancyStart, tenant.move_out_date || null, lateFeeConfig)
+      const s = buildMonthSummary(month, viewYear, monthAllocs, monthRent, dueDay, tenancyStart, resolveMoveOutDate(tenant), lateFeeConfig)
       return { ...s, name }
     })
 
     setMonthSummaries(summaries)
     setTransactions((txns || []).map(t => ({ ...t, proofs: proofsByTxn[t.id] || [] })))
+  }
+
+  function getMonthSummariesForYear(year) {
+    if (!selectedTenant) return []
+    const dueDay = Number(selectedTenant.due_day || 8)
+    const tenancyStart = selectedTenant.lease_start || selectedTenant.move_in || null
+    const lateFeeConfig = buildLateFeeConfig(selectedTenant)
+    return MONTHS.map((name, i) => {
+      const month = i + 1
+      const monthAllocs = allYearAllocations.filter(a => a.year === year && a.month === month)
+      const monthRent = getRentForMonth(renewals, selectedTenant, year, month)
+      const s = buildMonthSummary(month, year, monthAllocs, monthRent, dueDay, tenancyStart, resolveMoveOutDate(selectedTenant), lateFeeConfig)
+      return { ...s, name }
+    })
   }
 
   async function fetchProofsForPayment(paymentId) {
@@ -273,8 +294,8 @@ export function usePayments() {
       toast('Please select a start and end date.', 'error')
       return false
     }
-    const startDate = new Date(exportFrom)
-    const endDate = new Date(exportTo)
+    const startDate = parseLocalDate(exportFrom)
+    const endDate = parseLocalDate(exportTo)
     if (startDate > endDate) {
       toast('Start date must be before end date.', 'error')
       return false
@@ -305,7 +326,7 @@ export function usePayments() {
     const exportSummaries = monthsInRange.map(({ month, year }) => {
       const monthAllocs = (allAllocs || []).filter(a => a.month === month && a.year === year)
       const monthRent = getRentForMonth(exportRenewals || [], selectedTenant, year, month)
-      const s = buildMonthSummary(month, year, monthAllocs, monthRent, dueDay, tenancyStart, selectedTenant.move_out_date || null)
+      const s = buildMonthSummary(month, year, monthAllocs, monthRent, dueDay, tenancyStart, resolveMoveOutDate(selectedTenant))
       return { ...s, label: `${MONTHS[month - 1]} ${year}` }
     })
 
@@ -347,7 +368,7 @@ export function usePayments() {
     monthSummaries, transactions, allocationSummary,
     loading, viewYear, setViewYear,
     saving, uploading, exporting,
-    getAllocationLabel,
+    getAllocationLabel, getMonthSummariesForYear,
     savePayment, saveEdit, deleteTransaction, deleteAllocation, handleExport,
     addProof, deleteProof,
   }
