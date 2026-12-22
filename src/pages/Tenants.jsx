@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTenants } from '../hooks/useTenants'
 import { formatDate, formatTimestampDate, nextDay, parseLocalDate } from '../utils/dateHelpers'
+import { checkLeaseDates, checkRenewalDates, renewalWarningMessage } from '../utils/renewals'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
 import { useToast } from '../components/Toast'
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
@@ -185,14 +186,20 @@ export default function Tenants() {
     return true
   }
 
+  function validateLeaseDates(f) {
+    const error = checkLeaseDates(f.lease_start, f.lease_end)
+    if (error) toast(error, 'error')
+    return !error
+  }
+
   async function handleAddTenant() {
-    if (!validateTenantAmounts(form)) return
+    if (!validateTenantAmounts(form) || !validateLeaseDates(form)) return
     const ok = await addTenant({ form, idFiles, docFiles, docName, docType })
     if (ok) { setShowAddModal(false); setIdFiles([]); setDocFiles([]) }
   }
 
   async function handleSaveTenant() {
-    if (!validateTenantAmounts(form)) return
+    if (!validateTenantAmounts(form) || !validateLeaseDates(form)) return
     const ok = await saveTenant({ selected, form })
     if (ok) setShowEditModal(false)
   }
@@ -249,6 +256,14 @@ export default function Tenants() {
         return
       }
     }
+    const { errors, warnings } = checkRenewalDates({
+      currentStart: selected.lease_start,
+      currentEnd: selected.lease_end,
+      newStart: renewForm.new_start,
+      newEnd: renewForm.new_end,
+    })
+    if (errors.length > 0) { toast(errors[0], 'error'); return }
+    if (warnings.length > 0 && !confirm(renewalWarningMessage(warnings))) return
     const row = await saveRenewal({ selected, renewForm })
     if (row) {
       setShowRenewModal(false)

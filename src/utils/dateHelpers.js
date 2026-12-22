@@ -35,6 +35,15 @@ export function nextDay(value) {
   return toISODate(d)
 }
 
+export function addMonths(value, months) {
+  const d = parseLocalDate(value)
+  if (!d) return ''
+  const target = new Date(d.getFullYear(), d.getMonth() + months, 1)
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  target.setDate(Math.min(d.getDate(), lastDay))
+  return toISODate(target)
+}
+
 export function clampDueDay(year, monthIndex, dueDay) {
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
   return Math.min(dueDay, daysInMonth)

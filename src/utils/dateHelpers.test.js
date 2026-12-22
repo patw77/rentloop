@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatTimestampDate, nextDay } from './dateHelpers'
+import { addMonths, formatTimestampDate, nextDay } from './dateHelpers'
 
 describe('nextDay', () => {
   it('rolls over to the next month and year', () => {
@@ -27,5 +27,17 @@ describe('formatTimestampDate', () => {
   it('returns an empty string when there is no valid timestamp', () => {
     expect(formatTimestampDate(null)).toBe('')
     expect(formatTimestampDate('not-a-date')).toBe('')
+  })
+})
+
+describe('addMonths', () => {
+  it('keeps the day of the month', () => {
+    expect(addMonths('2027-01-15', 1)).toBe('2027-02-15')
+    expect(addMonths('2027-01-01', 36)).toBe('2030-01-01')
+  })
+
+  it('clamps to the last day of a shorter month', () => {
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28')
+    expect(addMonths('2028-01-31', 1)).toBe('2028-02-29')
   })
 })
