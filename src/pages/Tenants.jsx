@@ -249,13 +249,12 @@ export default function Tenants() {
         return
       }
     }
-    const ok = await saveRenewal({ selected, renewForm })
-    if (ok) {
+    const row = await saveRenewal({ selected, renewForm })
+    if (row) {
       setShowRenewModal(false)
-      const updated = { ...selected, lease_start: renewForm.new_start, lease_end: renewForm.new_end }
-      setSelected(updated)
-      await fetchRenewals(selected.id)
+      setSelected({ ...selected, ...row })
     }
+    await fetchRenewals(selected.id)
   }
 
   async function handleArchive() {

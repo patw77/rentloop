@@ -233,7 +233,7 @@ export function useTenants() {
 
     const prevRent = Number(selected.rent || 0)
 
-    const { error: renewError } = await supabase.from('lease_renewals').insert([{
+    const { data: inserted, error: renewError } = await supabase.from('lease_renewals').insert([{
       tenant_id: selected.id,
       prev_start: selected.lease_start,
       prev_end: selected.lease_end,
@@ -242,7 +242,7 @@ export function useTenants() {
       new_rent: renewForm.new_rent || null,
       prev_rent: prevRent,
       note: renewForm.note || null
-    }])
+    }]).select('id').single()
 
     if (renewError) {
       toast('Error saving renewal: ' + renewError.message, 'error')
@@ -250,19 +250,26 @@ export function useTenants() {
       return false
     }
 
-    await supabase.from('tenants').update({
-      lease_start: renewForm.new_start,
-      lease_end: renewForm.new_end
-    }).eq('id', selected.id)
+    const changes = { lease_start: renewForm.new_start, lease_end: renewForm.new_end }
+    if (renewForm.new_rent) changes.rent = Number(renewForm.new_rent)
+    const { data: updatedRows, error: updateError } = await supabase.from('tenants').update(changes).eq('id', selected.id).select()
 
-    if (renewForm.new_rent) {
-      await supabase.from('tenants').update({ rent: Number(renewForm.new_rent) }).eq('id', selected.id)
+    if (updateError || updatedRows?.length !== 1) {
+      const reason = updateError?.message || 'No tenant row was updated'
+      const { count, error: removeError } = await supabase.from('lease_renewals').delete({ count: 'exact' }).eq('id', inserted.id)
+      if (removeError || count !== 1) {
+        toast(`The tenant could not be updated, and the renewal could not be removed: ${removeError?.message || 'No row was removed'}. The renewal history now lists a renewal that was not applied. Use Undo renewal to remove it.`, 'error')
+      } else {
+        toast(`The renewal was not saved because the tenant could not be updated: ${reason}.`, 'error')
+      }
+      setSaving(false)
+      return false
     }
 
     setSaving(false)
     toast('Lease renewed.')
     await fetchAll()
-    return true
+    return updatedRows[0]
   }
 
   async function getTenantCounts(tenantId) {
