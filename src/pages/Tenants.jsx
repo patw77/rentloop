@@ -425,7 +425,7 @@ export default function Tenants() {
     <div className="p-4 md:p-6">
       <div className="flex items-center justify-between gap-3 mb-4">
         <h1 className="text-lg font-semibold text-gray-900">Tenants</h1>
-        <button onClick={openAdd}
+        <button onClick={() => openAdd()}
           className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700">
           <Plus size={16} /> Add tenant
         </button>
