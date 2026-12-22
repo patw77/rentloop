@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTenants } from '../hooks/useTenants'
-import { formatDate, parseLocalDate } from '../utils/dateHelpers'
+import { formatDate, nextDay, parseLocalDate } from '../utils/dateHelpers'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
 import { useToast } from '../components/Toast'
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
@@ -163,7 +163,7 @@ export default function Tenants() {
 
   function openRenew() {
     setRenewForm({
-      new_start: selected.lease_end || '',
+      new_start: nextDay(selected.lease_end),
       new_end: '',
       new_rent: selected.rent || '',
       note: ''

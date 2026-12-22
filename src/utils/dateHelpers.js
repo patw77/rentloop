@@ -22,6 +22,13 @@ export function toISODate(d) {
   return `${y}-${m}-${day}`
 }
 
+export function nextDay(value) {
+  const d = parseLocalDate(value)
+  if (!d) return ''
+  d.setDate(d.getDate() + 1)
+  return toISODate(d)
+}
+
 export function clampDueDay(year, monthIndex, dueDay) {
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
   return Math.min(dueDay, daysInMonth)
