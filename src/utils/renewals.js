@@ -90,7 +90,9 @@ export function undoConfirmMessage(tenant, renewal) {
   } else if (rentChanged) {
     rentLine = `The previous rent was not recorded, so the rent stays ${currentRent}. Please check it.`
   } else {
-    rentLine = `The rent stays ${currentRent} (this renewal did not change it).`
+    rentLine = rentAmount(tenant.rent) > 0
+      ? `The rent stays at ${describeRent(tenant.rent)} (this renewal did not change it).`
+      : 'The rent stays blank (this renewal did not change it).'
   }
   const lines = [
     `Undo the renewal for ${formatDate(renewal.new_start)} to ${formatDate(renewal.new_end)}?`,

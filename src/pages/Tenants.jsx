@@ -273,6 +273,7 @@ export default function Tenants() {
   }
 
   async function handleUndoRenewal(renewal) {
+    if (renewal.tenant_id !== selected.id) return
     if (!confirm(undoConfirmMessage(selected, renewal))) return
     const row = await undoRenewal({ tenantId: selected.id, renewal })
     if (row) setSelected({ ...selected, ...row })
@@ -311,6 +312,8 @@ export default function Tenants() {
     const matchesStatus = statusFilter === 'all' || leaseStatus(t) === statusFilter
     return matchesSearch && matchesStatus
   })
+
+  const selectedRenewals = selected ? renewals.filter(r => r.tenant_id === selected.id) : []
 
   const formFields = (
     <div className="p-5 space-y-4">
@@ -657,15 +660,15 @@ export default function Tenants() {
                   </div>
                 )}
 
-                {renewals.length > 0 && (
+                {selectedRenewals.length > 0 && (
                   <div className="space-y-2">
-                    {renewals.map(r => (
+                    {selectedRenewals.map(r => (
                       <div key={r.id} className="bg-gray-50 rounded-lg px-3 py-2 text-xs text-gray-600">
                         <div className="flex items-center justify-between gap-2">
                           <div className="font-medium text-gray-800">
                             {formatDate(r.new_start)} → {formatDate(r.new_end)}
                           </div>
-                          {r.id === latestRenewal(renewals)?.id && (
+                          {r.id === latestRenewal(selectedRenewals)?.id && (
                             <button onClick={() => handleUndoRenewal(r)} disabled={saving}
                               className="text-xs text-red-600 hover:underline whitespace-nowrap disabled:opacity-50">
                               Undo renewal

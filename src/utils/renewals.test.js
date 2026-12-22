@@ -205,6 +205,7 @@ describe('undoConfirmMessage', () => {
   it('explains a rent that goes back to blank or stays the same', () => {
     expect(undoConfirmMessage(unchanged, { ...r, prev_rent: 0 })).toContain('The rent will go back to blank (no rent set).')
     expect(undoConfirmMessage({ ...unchanged, rent: 8000 }, { ...r, new_rent: null })).toContain('The rent stays at ₱8,000 (this renewal did not change it).')
+    expect(undoConfirmMessage({ ...unchanged, rent: null }, { ...r, new_rent: null })).toContain('The rent stays blank (this renewal did not change it).')
   })
 
   it('asks to check the rent when the previous rent was not recorded', () => {
