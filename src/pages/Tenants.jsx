@@ -186,6 +186,12 @@ export default function Tenants() {
     return true
   }
 
+  function validateProperty(f) {
+    if (f.property_id) return true
+    toast(properties.length === 0 ? 'Add a property first, then add the tenant.' : 'Please select a property.', 'error')
+    return false
+  }
+
   function validateLeaseDates(f) {
     const error = checkLeaseDates(f.lease_start, f.lease_end)
     if (error) toast(error, 'error')
@@ -193,13 +199,13 @@ export default function Tenants() {
   }
 
   async function handleAddTenant() {
-    if (!validateTenantAmounts(form) || !validateLeaseDates(form)) return
+    if (!validateProperty(form) || !validateTenantAmounts(form) || !validateLeaseDates(form)) return
     const ok = await addTenant({ form, idFiles, docFiles, docName, docType })
     if (ok) { setShowAddModal(false); setIdFiles([]); setDocFiles([]) }
   }
 
   async function handleSaveTenant() {
-    if (!validateTenantAmounts(form) || !validateLeaseDates(form)) return
+    if (!validateProperty(form) || !validateTenantAmounts(form) || !validateLeaseDates(form)) return
     const ok = await saveTenant({ selected, form })
     if (ok) setShowEditModal(false)
   }
@@ -425,8 +431,8 @@ export default function Tenants() {
     <div className="p-4 md:p-6">
       <div className="flex items-center justify-between gap-3 mb-4">
         <h1 className="text-lg font-semibold text-gray-900">Tenants</h1>
-        <button onClick={() => openAdd()}
-          className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700">
+        <button onClick={() => openAdd()} disabled={loading}
+          className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 disabled:opacity-50">
           <Plus size={16} /> Add tenant
         </button>
       </div>
