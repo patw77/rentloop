@@ -18,8 +18,9 @@ function StatusBadge({ status }) {
     advance: 'bg-indigo-50 text-indigo-600',
     outOfTerm: 'bg-orange-50 text-orange-700',
     future:  'bg-gray-100 text-gray-400',
+    noRent:  'bg-gray-100 text-gray-500',
   }
-  const labels = { paid:'Paid', late:'Late', partial:'Partial', unpaid:'Unpaid', due:'Due', advance:'Advance', outOfTerm:'Out of term', future:'—' }
+  const labels = { paid:'Paid', late:'Late', partial:'Partial', unpaid:'Unpaid', due:'Due', advance:'Advance', outOfTerm:'Out of term', future:'—', noRent:'No rent set' }
   return (
     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${styles[status]||styles.unpaid}`}>
       {labels[status]||'Unpaid'}
@@ -30,12 +31,14 @@ function StatusBadge({ status }) {
 const MAX_LISTED_MONTHS = 6
 
 function AllTimeBalanceCard({ balance }) {
-  const { status, total, months, from } = balance
+  const { status, total, months, from, noRentSet } = balance
   let value = '—'
   let valueColor = 'text-gray-400'
   let detail = 'Loading…'
   if (status === 'error') {
     detail = "Couldn't load balance"
+  } else if (status === 'ready' && noRentSet) {
+    detail = 'No rent set'
   } else if (status === 'ready') {
     value = `₱${total.toLocaleString()}`
     valueColor = total > 0 ? 'text-red-500' : 'text-green-600'
@@ -268,7 +271,7 @@ export default function Payments() {
                 <div className="font-semibold text-gray-900 truncate">{selectedTenant.name}</div>
                 <div className="flex items-baseline text-xs text-gray-400 mt-0.5 min-w-0 overflow-hidden">
                   <span className="truncate min-w-0">{selectedTenant.properties?.address}</span>
-                  <span className="whitespace-nowrap flex-shrink-0"> · ₱{Number(selectedTenant.rent).toLocaleString()}/mo · Due day {selectedTenant.due_day}</span>
+                  <span className="whitespace-nowrap flex-shrink-0"> · {Number(selectedTenant.rent) > 0 ? `₱${Number(selectedTenant.rent).toLocaleString()}/mo` : 'No rent set'} · Due day {selectedTenant.due_day}</span>
                 </div>
               </div>
               <div className="hidden sm:flex items-center gap-2 flex-shrink-0">

@@ -12,6 +12,7 @@ const STATUS_DOT = {
   partial: 'bg-blue-400',
   unpaid:  'bg-red-400',
   due:     'bg-slate-400',
+  noRent:  'bg-gray-300',
 }
 
 const STATUS_STYLES = {
@@ -20,9 +21,13 @@ const STATUS_STYLES = {
   partial: 'bg-blue-50 text-blue-700',
   unpaid:  'bg-red-50 text-red-600',
   due:     'bg-slate-100 text-slate-600',
+  noRent:  'bg-gray-100 text-gray-500',
 }
 
-const STATUS_LABELS = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', due: 'Due' }
+const STATUS_LABELS = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', due: 'Due', noRent: 'No rent set' }
+
+const LEGEND = [['bg-green-500', 'Paid'], ['bg-amber-400', 'Late'], ['bg-blue-400', 'Partial'], ['bg-red-400', 'Unpaid'], ['bg-slate-400', 'Due']]
+const NO_RENT_LEGEND = ['bg-gray-300', 'No rent set']
 
 function StatusBadge({ status }) {
   return (
@@ -106,6 +111,8 @@ export default function Calendar() {
     if (!tenantDayMap[clampedDay]) tenantDayMap[clampedDay] = []
     tenantDayMap[clampedDay].push({ tenant: t, status })
   }
+
+  const hasNoRent = Object.values(tenantDayMap).some(list => list.some(e => e.status === 'noRent'))
 
   const daysInMonth = new Date(year, month, 0).getDate()
   const startDow = new Date(year, month - 1, 1).getDay()
@@ -200,7 +207,7 @@ export default function Calendar() {
 
           {/* Legend */}
           <div className="flex flex-wrap items-center gap-3 mt-3 px-1">
-            {[['bg-green-500', 'Paid'], ['bg-amber-400', 'Late'], ['bg-blue-400', 'Partial'], ['bg-red-400', 'Unpaid'], ['bg-slate-400', 'Due']].map(([color, label]) => (
+            {(hasNoRent ? [...LEGEND, NO_RENT_LEGEND] : LEGEND).map(([color, label]) => (
               <span key={label} className="flex items-center gap-1.5 text-xs text-gray-400">
                 <span className={`w-2 h-2 rounded-full ${color} flex-shrink-0`} />
                 {label}

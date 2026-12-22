@@ -43,7 +43,7 @@ export function exportPaymentStatement({ tenant, property, periodLabel, monthSum
     ['Tenant', tenantName],
     ['Contact', tenantPhone || '-'],
     ['Property', propertyAddress],
-    ['Monthly Rent', peso(rent)],
+    ['Monthly Rent', rent > 0 ? peso(rent) : 'No rent set'],
     ['Due Day', `Day ${dueDay} of each month`],
     ['Period', safePeriodLabel],
   ]
@@ -117,10 +117,11 @@ export function exportPaymentStatement({ tenant, property, periodLabel, monthSum
                  m.status === 'advance' ? 'Advance' :
                  m.status === 'outOfTerm' ? 'Out of term' :
                  m.status === 'due' ? 'Due' :
+                 m.status === 'noRent' ? 'No rent set' :
                  m.status === 'future' ? '-' : 'Unpaid'
     return [
       m.label || `${m.month}/${m.year}`,
-      !m.notApplicable ? peso(m.monthRent || 0) : '-',
+      !m.notApplicable && m.status !== 'noRent' ? peso(m.monthRent || 0) : '-',
       m.totalPaid > 0 ? peso(m.totalPaid) : '-',
       // Blank for due months, so this column reconciles with the outstanding balance box.
       countsTowardOutstanding(m) && m.balance > 0 ? peso(m.balance) : '-',
@@ -156,7 +157,7 @@ export function exportPaymentStatement({ tenant, property, periodLabel, monthSum
           data.cell.styles.textColor = [180, 30, 30]
         } else if (val === 'Late') {
           data.cell.styles.textColor = [40, 40, 40]
-        } else if (val === '-') {
+        } else if (val === '-' || val === 'No rent set') {
           data.cell.styles.textColor = [170, 170, 170]
         } else {
           data.cell.styles.textColor = [40, 40, 40]

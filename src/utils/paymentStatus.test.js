@@ -3,6 +3,7 @@ import {
   buildAllocationSummary,
   buildMonthSummary,
   computeAllTimeBalance,
+  countsTowardOutstanding,
   getDaysOverdue,
   resolveTenancyStart,
 } from './paymentStatus'
@@ -191,5 +192,57 @@ describe('getDaysOverdue', () => {
     })
     expect(months.filter(m => m.status === 'late')).toHaveLength(9)
     expect(months.filter(m => getDaysOverdue(m) > 0)).toHaveLength(3)
+  })
+})
+
+describe('months without rent', () => {
+  const payment = (amount, date) => ({ amount_allocated: amount, payments: { date_received: date } })
+
+  it('marks an applicable month with no rent as no rent set', () => {
+    setToday(2026, 12, 23)
+    const s = buildMonthSummary(6, 2026, [], 0, 8, '2026-01-01', null, { late_fee_enabled: true, late_fee_type: 'fixed', late_fee_amount: 500, late_fee_grace_days: 0 })
+    expect(s.status).toBe('noRent')
+    expect(s.lateFee).toBe(0)
+    expect(countsTowardOutstanding(s)).toBe(false)
+    expect(getDaysOverdue(s)).toBe(0)
+  })
+
+  it('keeps payments as collected without marking the month paid', () => {
+    setToday(2026, 12, 23)
+    const s = buildMonthSummary(6, 2026, [payment(5000, '2026-06-20')], 0, 8, '2026-01-01')
+    expect(s.status).toBe('noRent')
+    expect(s.totalPaid).toBe(5000)
+  })
+
+  it('keeps future, advance and out-of-term months unchanged', () => {
+    setToday(2026, 12, 23)
+    expect(buildMonthSummary(1, 2027, [], 0, 8, '2026-01-01').status).toBe('future')
+    expect(buildMonthSummary(1, 2027, [payment(5000, '2026-12-20')], 0, 8, '2026-01-01').status).toBe('advance')
+    expect(buildMonthSummary(1, 2026, [payment(5000, '2026-01-20')], 0, 8, '2026-03-01').status).toBe('outOfTerm')
+    expect(buildMonthSummary(12, 2026, [payment(5000, '2026-12-20')], 0, 8, '2026-01-01', '2026-11-30').status).toBe('outOfTerm')
+  })
+
+  it('reports no rent set when no month since the tenancy start has rent', () => {
+    setToday(2026, 12, 23)
+    const r = computeAllTimeBalance({ tenant: { ...baseTenant, rent: null }, renewals: [], allocations: [] })
+    expect(r.total).toBe(0)
+    expect(r.months).toEqual([])
+    expect(r.noRentSet).toBe(true)
+  })
+
+  it('does not report no rent set for a tenant with rent', () => {
+    setToday(2026, 12, 23)
+    const r = computeAllTimeBalance({ tenant: baseTenant, renewals: [], allocations: baseAllocations })
+    expect(r.noRentSet).toBe(false)
+  })
+
+  it('bills only from a renewal that sets rent on a tenant who had none', () => {
+    setToday(2026, 12, 23)
+    const tenant = { ...baseTenant, rent: 8000, lease_start: '2026-07-01', lease_end: '2027-06-30' }
+    const renewals = [{ prev_start: '2026-01-01', prev_end: '2026-06-30', new_start: '2026-07-01', new_end: '2027-06-30', new_rent: 8000, prev_rent: 0 }]
+    const r = computeAllTimeBalance({ tenant, renewals, allocations: [] })
+    expect(r.total).toBe(48000)
+    expect(r.months.map(m => m.month)).toEqual([7, 8, 9, 10, 11, 12])
+    expect(r.noRentSet).toBe(false)
   })
 })

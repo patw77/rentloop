@@ -126,6 +126,8 @@ export default function LogPaymentModal({
                         <span className="text-xs text-gray-400 flex-shrink-0 text-right" style={{ minWidth: '6rem' }}>
                           {outsideTenancy ? '—' : m.isFuture ? (
                             <span className="italic text-gray-400">advance</span>
+                          ) : m.status === 'noRent' ? (
+                            'no rent set'
                           ) : (
                             <>
                               bal ₱{Math.max(m.balance, 0).toLocaleString()}

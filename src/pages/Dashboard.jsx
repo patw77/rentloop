@@ -19,8 +19,9 @@ function StatusBadge({ status }) {
     advance: 'bg-indigo-50 text-indigo-600',
     outOfTerm: 'bg-orange-50 text-orange-700',
     future:  'bg-gray-100 text-gray-400',
+    noRent:  'bg-gray-100 text-gray-500',
   }
-  const labels = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', due: 'Due', advance: 'Advance', outOfTerm: 'Out of term', future: '—' }
+  const labels = { paid: 'Paid', late: 'Late', partial: 'Partial', unpaid: 'Unpaid', due: 'Due', advance: 'Advance', outOfTerm: 'Out of term', future: '—', noRent: 'No rent set' }
   return (
     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${styles[status] || styles.unpaid}`}>
       {labels[status] || 'Unpaid'}

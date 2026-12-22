@@ -31,7 +31,7 @@ export function resolveMoveOutDate(tenant) {
 }
 
 export function countsTowardOutstanding(summary) {
-  return !summary.notApplicable && summary.status !== 'due'
+  return !summary.notApplicable && summary.status !== 'due' && summary.status !== 'noRent'
 }
 
 export function getDaysOverdue(summary, now = new Date()) {
@@ -74,7 +74,8 @@ export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenanc
 
   let status = 'future'
   if (!notApplicable) {
-    if (totalPaid >= rent) status = lastPayDate && lastPayDate > dueDate ? 'late' : 'paid'
+    if (!(rent > 0)) status = 'noRent'
+    else if (totalPaid >= rent) status = lastPayDate && lastPayDate > dueDate ? 'late' : 'paid'
     else if (totalPaid > 0) status = 'partial'
     else status = now <= dueEnd ? 'due' : 'unpaid'
   } else if (totalPaid > 0) {
@@ -116,16 +117,20 @@ export function computeAllTimeBalance({ tenant, renewals, allocations }) {
   }
 
   let total = 0
+  let applicableCount = 0
+  let noRentCount = 0
   const months = []
   for (const { year, month } of getMonthsInRange(from, new Date())) {
     const rent = getRentForMonth(renewals, tenant, year, month)
     const s = buildMonthSummary(month, year, allocsByMonth[`${year}-${month}`] || [], rent, dueDay, tenancyStart, moveOutDate)
+    if (!s.notApplicable) applicableCount++
+    if (s.status === 'noRent') noRentCount++
     if (countsTowardOutstanding(s) && s.balance > 0) {
       total += s.balance
       months.push(s)
     }
   }
-  return { total, months, from }
+  return { total, months, from, noRentSet: applicableCount > 0 && noRentCount === applicableCount }
 }
 
 export function buildAllocationSummary(allocations) {

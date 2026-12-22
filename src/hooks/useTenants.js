@@ -231,7 +231,7 @@ export function useTenants() {
     }
     setSaving(true)
 
-    const prevRent = selected.rent != null ? Number(selected.rent) : null
+    const prevRent = Number(selected.rent || 0)
 
     const { error: renewError } = await supabase.from('lease_renewals').insert([{
       tenant_id: selected.id,
