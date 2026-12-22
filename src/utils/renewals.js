@@ -54,3 +54,54 @@ export function checkRenewalDates({ currentStart, currentEnd, newStart, newEnd }
 export function renewalWarningMessage(warnings) {
   return `Please check the renewal dates:\n\n${warnings.map(w => `- ${w}`).join('\n')}\n\nSave this renewal anyway?`
 }
+
+export function latestRenewal(renewals) {
+  if (!renewals || renewals.length === 0) return null
+  const ordered = sortByCreation(renewals)
+  return ordered[ordered.length - 1]
+}
+
+function rentAmount(value) {
+  return Number(value || 0)
+}
+
+function describeRent(value) {
+  return rentAmount(value) > 0 ? `₱${rentAmount(value).toLocaleString()}` : 'no rent set'
+}
+
+export function planRenewalUndo(tenant, renewal) {
+  const prevRentRecorded = renewal.prev_rent != null
+  const rentChanged = renewal.new_rent != null && (!prevRentRecorded || rentAmount(renewal.new_rent) !== rentAmount(renewal.prev_rent))
+  const restoresRent = rentChanged && prevRentRecorded
+  const restore = { lease_start: renewal.prev_start ?? null, lease_end: renewal.prev_end ?? null }
+  if (restoresRent) restore.rent = rentAmount(renewal.prev_rent) > 0 ? rentAmount(renewal.prev_rent) : null
+  const editedSince = tenant.lease_start !== renewal.new_start
+    || tenant.lease_end !== renewal.new_end
+    || (restoresRent && rentAmount(tenant.rent) !== rentAmount(renewal.new_rent))
+  return { restore, rentChanged, restoresRent, editedSince }
+}
+
+export function undoConfirmMessage(tenant, renewal) {
+  const { restore, rentChanged, restoresRent, editedSince } = planRenewalUndo(tenant, renewal)
+  const currentRent = rentAmount(tenant.rent) > 0 ? `at ${describeRent(tenant.rent)}` : 'blank (no rent set)'
+  let rentLine
+  if (restoresRent) {
+    rentLine = restore.rent ? `The rent will go back to ${describeRent(restore.rent)}.` : 'The rent will go back to blank (no rent set).'
+  } else if (rentChanged) {
+    rentLine = `The previous rent was not recorded, so the rent stays ${currentRent}. Please check it.`
+  } else {
+    rentLine = `The rent stays ${currentRent} (this renewal did not change it).`
+  }
+  const lines = [
+    `Undo the renewal for ${formatDate(renewal.new_start)} to ${formatDate(renewal.new_end)}?`,
+    '',
+    `The lease will go back to ${formatDate(restore.lease_start)} to ${formatDate(restore.lease_end)}.`,
+    rentLine,
+  ]
+  if (editedSince) {
+    const now = `${formatDate(tenant.lease_start)} to ${formatDate(tenant.lease_end)}${restoresRent ? `, ${describeRent(tenant.rent)}` : ''}`
+    lines.push('', `The lease dates${restoresRent ? ' or rent' : ''} were changed after this renewal (now ${now}). Undoing replaces those changes.`)
+  }
+  lines.push('', 'Payments and allocations will not change.')
+  return lines.join('\n')
+}

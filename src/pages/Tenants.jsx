@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTenants } from '../hooks/useTenants'
 import { formatDate, formatTimestampDate, nextDay, parseLocalDate } from '../utils/dateHelpers'
-import { checkLeaseDates, checkRenewalDates, renewalWarningMessage } from '../utils/renewals'
+import { checkLeaseDates, checkRenewalDates, latestRenewal, renewalWarningMessage, undoConfirmMessage } from '../utils/renewals'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
 import { useToast } from '../components/Toast'
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
@@ -68,7 +68,7 @@ export default function Tenants() {
     fetchDocs, fetchIdProofs, fetchRenewals, fetchTenantNotes,
     addTenant, saveTenant, deleteTenant, returnDeposit,
     addIdProof, deleteIdProof, doUploadDoc, deleteDoc,
-    saveRenewal, getTenantCounts,
+    saveRenewal, undoRenewal, getTenantCounts,
     archiveTenant, reactivateTenant,
     addTenantNote, deleteTenantNote,
   } = useTenants()
@@ -269,6 +269,13 @@ export default function Tenants() {
       setShowRenewModal(false)
       setSelected({ ...selected, ...row })
     }
+    await fetchRenewals(selected.id)
+  }
+
+  async function handleUndoRenewal(renewal) {
+    if (!confirm(undoConfirmMessage(selected, renewal))) return
+    const row = await undoRenewal({ tenantId: selected.id, renewal })
+    if (row) setSelected({ ...selected, ...row })
     await fetchRenewals(selected.id)
   }
 
@@ -654,8 +661,16 @@ export default function Tenants() {
                   <div className="space-y-2">
                     {renewals.map(r => (
                       <div key={r.id} className="bg-gray-50 rounded-lg px-3 py-2 text-xs text-gray-600">
-                        <div className="font-medium text-gray-800">
-                          {formatDate(r.new_start)} → {formatDate(r.new_end)}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-medium text-gray-800">
+                            {formatDate(r.new_start)} → {formatDate(r.new_end)}
+                          </div>
+                          {r.id === latestRenewal(renewals)?.id && (
+                            <button onClick={() => handleUndoRenewal(r)} disabled={saving}
+                              className="text-xs text-red-600 hover:underline whitespace-nowrap disabled:opacity-50">
+                              Undo renewal
+                            </button>
+                          )}
                         </div>
                         {r.new_rent && <div>New rent: ₱{Number(r.new_rent).toLocaleString()}</div>}
                         {r.note && <div className="text-gray-400 mt-0.5">{r.note}</div>}

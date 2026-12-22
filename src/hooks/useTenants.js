@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import { extractStoragePath, signStorageUrl } from '../lib/storage'
+import { planRenewalUndo } from '../utils/renewals'
 
 export function useTenants() {
   const toast = useToast()
@@ -272,6 +273,42 @@ export function useTenants() {
     return updatedRows[0]
   }
 
+  async function undoRenewal({ tenantId, renewal }) {
+    setSaving(true)
+    const { data: before, error: readError } = await supabase.from('tenants').select('lease_start, lease_end, rent').eq('id', tenantId).single()
+    if (readError) {
+      toast(`Couldn't undo the renewal: ${readError.message}. Nothing was changed.`, 'error')
+      setSaving(false)
+      return false
+    }
+
+    const { restore } = planRenewalUndo(before, renewal)
+    const { data: restoredRows, error: restoreError } = await supabase.from('tenants').update(restore).eq('id', tenantId).select()
+    if (restoreError || restoredRows?.length !== 1) {
+      toast(`Couldn't undo the renewal: ${restoreError?.message || 'No tenant row was updated'}. Nothing was changed.`, 'error')
+      setSaving(false)
+      return false
+    }
+
+    const { count, error: deleteError } = await supabase.from('lease_renewals').delete({ count: 'exact' }).eq('id', renewal.id)
+    if (deleteError || count !== 1) {
+      const { data: revertedRows, error: revertError } = await supabase.from('tenants').update(before).eq('id', tenantId).select()
+      if (revertError || revertedRows?.length !== 1) {
+        toast(`Couldn't remove the renewal, and putting the tenant back also failed: ${revertError?.message || 'No tenant row was updated'}. The tenant now has the dates and rent from before the renewal, but the renewal is still listed.`, 'error')
+      } else {
+        toast(`Couldn't remove the renewal, so the tenant's lease and rent were put back. ${deleteError?.message || 'No row was removed; access rules may not allow it'}.`, 'error')
+      }
+      setSaving(false)
+      await fetchAll()
+      return false
+    }
+
+    setSaving(false)
+    toast('Renewal undone.')
+    await fetchAll()
+    return restoredRows[0]
+  }
+
   async function getTenantCounts(tenantId) {
     const [{ count: paymentCount }, { count: docCount }] = await Promise.all([
       supabase.from('payments').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId),
@@ -337,7 +374,7 @@ export function useTenants() {
     fetchDocs, fetchIdProofs, fetchRenewals, fetchTenantNotes,
     addTenant, saveTenant, deleteTenant, returnDeposit,
     addIdProof, deleteIdProof, doUploadDoc, deleteDoc,
-    saveRenewal, getTenantCounts,
+    saveRenewal, undoRenewal, getTenantCounts,
     archiveTenant, reactivateTenant,
     addTenantNote, deleteTenantNote,
   }

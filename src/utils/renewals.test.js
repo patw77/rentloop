@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkLeaseDates, checkRenewalDates, renewalWarningMessage, resolveRenewalChain, sortByCreation } from './renewals'
+import { checkLeaseDates, checkRenewalDates, latestRenewal, planRenewalUndo, renewalWarningMessage, resolveRenewalChain, sortByCreation, undoConfirmMessage } from './renewals'
 
 const renewal = (newStart, createdAt, extra = {}) => ({ new_start: newStart, created_at: createdAt, ...extra })
 
@@ -126,6 +126,100 @@ describe('renewalWarningMessage', () => {
   it('lists every warning in one message', () => {
     expect(renewalWarningMessage(['First.', 'Second.'])).toBe(
       'Please check the renewal dates:\n\n- First.\n- Second.\n\nSave this renewal anyway?',
+    )
+  })
+})
+
+describe('latestRenewal', () => {
+  it('picks the most recently created renewal', () => {
+    const list = [
+      renewal('2026-07-01', '2026-12-20T03:00:00+00:00', { id: 'b' }),
+      renewal('2027-01-01', '2026-12-01T03:00:00+00:00', { id: 'a' }),
+    ]
+    expect(latestRenewal(list).id).toBe('b')
+    expect(latestRenewal([])).toBeNull()
+  })
+})
+
+describe('planRenewalUndo', () => {
+  const r = {
+    prev_start: '2026-01-01', prev_end: '2026-12-31', prev_rent: 8000,
+    new_start: '2027-01-01', new_end: '2027-12-31', new_rent: 9000,
+  }
+  const unchanged = { lease_start: '2027-01-01', lease_end: '2027-12-31', rent: 9000 }
+
+  it('restores the previous dates and rent', () => {
+    const plan = planRenewalUndo(unchanged, r)
+    expect(plan.restore).toEqual({ lease_start: '2026-01-01', lease_end: '2026-12-31', rent: 8000 })
+    expect(plan.editedSince).toBe(false)
+  })
+
+  it('leaves the rent alone when the renewal did not change it', () => {
+    expect(planRenewalUndo(unchanged, { ...r, new_rent: 8000 }).restore).toEqual({ lease_start: '2026-01-01', lease_end: '2026-12-31' })
+    expect(planRenewalUndo(unchanged, { ...r, new_rent: null }).restore).toEqual({ lease_start: '2026-01-01', lease_end: '2026-12-31' })
+  })
+
+  it('restores a blank rent when the previous rent was 0', () => {
+    expect(planRenewalUndo(unchanged, { ...r, prev_rent: 0 }).restore.rent).toBeNull()
+  })
+
+  it('does not change the rent when the previous rent was not recorded', () => {
+    const plan = planRenewalUndo(unchanged, { ...r, prev_rent: null })
+    expect(plan.restore).not.toHaveProperty('rent')
+    expect(plan.rentChanged).toBe(true)
+    expect(plan.restoresRent).toBe(false)
+  })
+
+  it('restores a missing previous end as blank', () => {
+    expect(planRenewalUndo(unchanged, { ...r, prev_end: null }).restore.lease_end).toBeNull()
+  })
+
+  it('detects edits made after the renewal', () => {
+    expect(planRenewalUndo({ ...unchanged, lease_end: '2027-06-30' }, r).editedSince).toBe(true)
+    expect(planRenewalUndo({ ...unchanged, rent: 9500 }, r).editedSince).toBe(true)
+  })
+
+  it('ignores rent edits when undo leaves the rent alone', () => {
+    expect(planRenewalUndo({ ...unchanged, rent: 9500 }, { ...r, new_rent: null }).editedSince).toBe(false)
+  })
+})
+
+describe('undoConfirmMessage', () => {
+  const r = {
+    prev_start: '2026-01-01', prev_end: '2026-12-31', prev_rent: 8000,
+    new_start: '2027-01-01', new_end: '2027-12-31', new_rent: 9000,
+  }
+  const unchanged = { lease_start: '2027-01-01', lease_end: '2027-12-31', rent: 9000 }
+
+  it('shows the dates and rent that will be restored', () => {
+    expect(undoConfirmMessage(unchanged, r)).toBe([
+      'Undo the renewal for January 1, 2027 to December 31, 2027?',
+      '',
+      'The lease will go back to January 1, 2026 to December 31, 2026.',
+      'The rent will go back to ₱8,000.',
+      '',
+      'Payments and allocations will not change.',
+    ].join('\n'))
+  })
+
+  it('explains a rent that goes back to blank or stays the same', () => {
+    expect(undoConfirmMessage(unchanged, { ...r, prev_rent: 0 })).toContain('The rent will go back to blank (no rent set).')
+    expect(undoConfirmMessage({ ...unchanged, rent: 8000 }, { ...r, new_rent: null })).toContain('The rent stays at ₱8,000 (this renewal did not change it).')
+  })
+
+  it('asks to check the rent when the previous rent was not recorded', () => {
+    expect(undoConfirmMessage({ ...unchanged, rent: 8000 }, { ...r, prev_rent: null })).toContain(
+      'The previous rent was not recorded, so the rent stays at ₱8,000. Please check it.',
+    )
+  })
+
+  it('lists only the values that will be replaced when the tenant was edited', () => {
+    const edited = { lease_start: '2027-01-01', lease_end: '2027-06-30', rent: 9500 }
+    expect(undoConfirmMessage(edited, r)).toContain(
+      'The lease dates or rent were changed after this renewal (now January 1, 2027 to June 30, 2027, ₱9,500). Undoing replaces those changes.',
+    )
+    expect(undoConfirmMessage(edited, { ...r, new_rent: null })).toContain(
+      'The lease dates were changed after this renewal (now January 1, 2027 to June 30, 2027). Undoing replaces those changes.',
     )
   })
 })
