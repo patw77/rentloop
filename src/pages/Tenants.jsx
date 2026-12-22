@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTenants } from '../hooks/useTenants'
-import { formatDate, nextDay, parseLocalDate } from '../utils/dateHelpers'
+import { formatDate, formatTimestampDate, nextDay, parseLocalDate } from '../utils/dateHelpers'
 import RenewLeaseModal from '../components/modals/RenewLeaseModal'
 import { useToast } from '../components/Toast'
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
@@ -640,11 +640,11 @@ export default function Tenants() {
                     {renewals.map(r => (
                       <div key={r.id} className="bg-gray-50 rounded-lg px-3 py-2 text-xs text-gray-600">
                         <div className="font-medium text-gray-800">
-                          {r.prev_end ? formatDate(r.prev_end) : '—'} → {formatDate(r.new_end)}
+                          {formatDate(r.new_start)} → {formatDate(r.new_end)}
                         </div>
                         {r.new_rent && <div>New rent: ₱{Number(r.new_rent).toLocaleString()}</div>}
                         {r.note && <div className="text-gray-400 mt-0.5">{r.note}</div>}
-                        <div className="text-gray-400 mt-0.5">{r.created_at?.slice(0, 10)}</div>
+                        <div className="text-gray-400 mt-0.5">{formatTimestampDate(r.created_at)}</div>
                       </div>
                     ))}
                   </div>

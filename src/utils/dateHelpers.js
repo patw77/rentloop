@@ -22,6 +22,12 @@ export function toISODate(d) {
   return `${y}-${m}-${day}`
 }
 
+export function formatTimestampDate(value) {
+  if (!value) return ''
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? '' : toISODate(d)
+}
+
 export function nextDay(value) {
   const d = parseLocalDate(value)
   if (!d) return ''
