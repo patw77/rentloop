@@ -285,7 +285,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Desktop stat cards (5-col row) */}
+      {/* Desktop stat cards (6-col row) */}
       <div className="hidden md:grid md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
         <div className="bg-gray-50 rounded-xl p-4">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><Building2 size={14} /><span className="text-xs">Properties</span></div>

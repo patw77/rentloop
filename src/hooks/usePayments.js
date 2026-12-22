@@ -37,6 +37,7 @@ export function usePayments() {
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   function setSelectedTenant(tenant) {
     if (tenant?.id !== selectedTenant?.id) setAllTimeBalance(ALL_TIME_LOADING)
@@ -44,7 +45,7 @@ export function usePayments() {
   }
 
   useEffect(() => { fetchTenants() }, [])
-  useEffect(() => { if (selectedTenant) fetchPaymentData(selectedTenant) }, [selectedTenant, viewYear])
+  useEffect(() => { if (selectedTenant) fetchPaymentData(selectedTenant) }, [selectedTenant, viewYear, reloadKey])
 
   async function fetchTenants() {
     const [{ data: allTenants }, { data: props }] = await Promise.all([
@@ -256,7 +257,7 @@ export function usePayments() {
 
     setSaving(false)
     toast('Payment logged.')
-    fetchPaymentData(selectedTenant)
+    setReloadKey(k => k + 1)
     return true
   }
 
@@ -280,7 +281,7 @@ export function usePayments() {
     setSaving(false)
     if (error) { toast('Error: ' + error.message, 'error'); return false }
     toast('Transaction updated.')
-    fetchPaymentData(selectedTenant)
+    setReloadKey(k => k + 1)
     return true
   }
 
@@ -296,13 +297,13 @@ export function usePayments() {
     const { error } = await supabase.from('payments').delete().eq('id', txn.id)
     if (error) { toast('Error deleting payment: ' + error.message, 'error'); return }
     toast('Payment removed.')
-    fetchPaymentData(selectedTenant)
+    setReloadKey(k => k + 1)
   }
 
   async function deleteAllocation(allocId) {
     await supabase.from('payment_allocations').delete().eq('id', allocId)
     toast('Allocation removed.')
-    fetchPaymentData(selectedTenant)
+    setReloadKey(k => k + 1)
   }
 
   async function handleExport({ exportFrom, exportTo }) {
