@@ -5,6 +5,7 @@ import {
   computeAllTimeBalance,
   countsTowardOutstanding,
   getDaysOverdue,
+  getRentForMonth,
   resolveTenancyStart,
 } from './paymentStatus'
 
@@ -244,5 +245,50 @@ describe('months without rent', () => {
     expect(r.total).toBe(48000)
     expect(r.months.map(m => m.month)).toEqual([7, 8, 9, 10, 11, 12])
     expect(r.noRentSet).toBe(false)
+  })
+})
+
+describe('corrected renewals', () => {
+  const tenantWithoutRent = { rent: 8000, due_day: 8, move_in: null, move_out_date: null, lease_start: '2026-07-01', lease_end: '2027-06-30' }
+  const firstRenewal = {
+    created_at: '2026-12-01T03:00:00+00:00', prev_start: '2025-11-01', prev_end: '2026-10-31',
+    new_start: '2027-01-01', new_end: '2027-12-31', prev_rent: 0, new_rent: 8000,
+  }
+  const correction = {
+    created_at: '2026-12-20T03:00:00+00:00', prev_start: '2027-01-01', prev_end: '2027-12-31',
+    new_start: '2026-07-01', new_end: '2027-06-30', prev_rent: 8000, new_rent: 8000,
+  }
+
+  it('keeps the original start and rent when a later renewal corrects an earlier one', () => {
+    setToday(2026, 12, 23)
+    const renewals = [correction, firstRenewal]
+    expect(resolveTenancyStart(tenantWithoutRent, renewals)).toBe('2025-11-01')
+    expect(getRentForMonth(renewals, tenantWithoutRent, 2026, 6)).toBe(0)
+    expect(getRentForMonth(renewals, tenantWithoutRent, 2026, 7)).toBe(8000)
+    expect(getRentForMonth(renewals, tenantWithoutRent, 2027, 1)).toBe(8000)
+    const r = computeAllTimeBalance({ tenant: tenantWithoutRent, renewals, allocations: [] })
+    expect(r.total).toBe(48000)
+  })
+
+  it('keeps the same rent when the correction leaves the rent blank', () => {
+    setToday(2026, 12, 23)
+    const renewals = [firstRenewal, { ...correction, new_rent: null }]
+    const r = computeAllTimeBalance({ tenant: tenantWithoutRent, renewals, allocations: [] })
+    expect(r.total).toBe(48000)
+  })
+
+  it('gives the same figures for renewals entered in order, with or without created dates', () => {
+    const tenant = { rent: 8000, lease_start: '2027-01-01', move_in: null }
+    const inOrder = [
+      { created_at: '2025-12-15T03:00:00+00:00', prev_start: '2025-01-01', new_start: '2026-01-01', prev_rent: 7000, new_rent: 8000 },
+      { created_at: '2026-12-15T03:00:00+00:00', prev_start: '2026-01-01', new_start: '2027-01-01', prev_rent: 8000, new_rent: null },
+    ]
+    const undated = inOrder.map(r => ({ ...r, created_at: null })).reverse()
+    for (const renewals of [inOrder, undated]) {
+      expect(resolveTenancyStart(tenant, renewals)).toBe('2025-01-01')
+      expect(getRentForMonth(renewals, tenant, 2025, 6)).toBe(7000)
+      expect(getRentForMonth(renewals, tenant, 2026, 6)).toBe(8000)
+      expect(getRentForMonth(renewals, tenant, 2027, 6)).toBe(8000)
+    }
   })
 })

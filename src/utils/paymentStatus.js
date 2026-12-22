@@ -1,29 +1,23 @@
 import { clampDueDay, getMonthsInRange, parseLocalDate } from './dateHelpers'
+import { resolveRenewalChain } from './renewals'
 
 export const FIRST_TRACKED_YEAR = 2025
 export const DEFAULT_DUE_DAY = 8
 
 export function getRentForMonth(renewals, rentSrc, year, month) {
   if (!renewals || renewals.length === 0) return Number(rentSrc?.rent || 0)
-  const sorted = [...renewals].sort((a, b) => a.new_start.localeCompare(b.new_start))
+  const { first, active } = resolveRenewalChain(renewals)
   const firstDay = `${year}-${String(month).padStart(2, '0')}-01`
-  let appIndex = -1
-  for (let i = 0; i < sorted.length; i++) {
-    if (sorted[i].new_start <= firstDay) appIndex = i
+  let rent = Number(first.prev_rent ?? rentSrc?.rent ?? 0)
+  for (const entry of active) {
+    if (entry.start <= firstDay && entry.rent != null) rent = entry.rent
   }
-  if (appIndex === -1) {
-    return Number(sorted[0].prev_rent ?? rentSrc?.rent ?? 0)
-  }
-  for (let i = appIndex; i >= 0; i--) {
-    if (sorted[i].new_rent != null) return Number(sorted[i].new_rent)
-  }
-  return Number(sorted[0].prev_rent ?? rentSrc?.rent ?? 0)
+  return rent
 }
 
 export function resolveTenancyStart(tenant, renewals) {
   if (!renewals || renewals.length === 0) return tenant.lease_start || tenant.move_in || null
-  const earliest = [...renewals].sort((a, b) => a.new_start.localeCompare(b.new_start))[0]
-  return earliest.prev_start || tenant.move_in || null
+  return resolveRenewalChain(renewals).first.prev_start || tenant.move_in || null
 }
 
 export function resolveMoveOutDate(tenant) {
