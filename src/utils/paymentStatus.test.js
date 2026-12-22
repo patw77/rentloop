@@ -3,6 +3,7 @@ import {
   buildAllocationSummary,
   buildMonthSummary,
   computeAllTimeBalance,
+  getDaysOverdue,
   resolveTenancyStart,
 } from './paymentStatus'
 
@@ -154,5 +155,41 @@ describe('buildAllocationSummary', () => {
     expect(summary.a.map(x => [x.year, x.month])).toEqual([[2025, 2], [2025, 12], [2026, 1], [2026, 3]])
     expect(summary.a[3].amount).toBe(100)
     expect(summary.b).toEqual([{ year: 2026, month: 1, amount: 50 }])
+  })
+})
+
+describe('getDaysOverdue', () => {
+  const summaryFor = (month, allocations, rent = 8000) => buildMonthSummary(month, 2026, allocations, rent, 8, '2026-01-01')
+  const payment = (month, amount, date) => ({ amount_allocated: amount, payments: { date_received: date } })
+
+  it('counts only unpaid and partial months past their due date', () => {
+    setToday(2026, 12, 23)
+    const late = summaryFor(3, [payment(3, 8000, '2026-03-20')])
+    const paid = summaryFor(4, [payment(4, 8000, '2026-04-02')])
+    const partial = summaryFor(5, [payment(5, 3000, '2026-05-02')])
+    const unpaid = summaryFor(6, [])
+    expect(late.status).toBe('late')
+    expect(getDaysOverdue(late)).toBe(0)
+    expect(getDaysOverdue(paid)).toBe(0)
+    expect(getDaysOverdue(partial)).toBe(Math.floor((new Date() - new Date(2026, 4, 8)) / 86400000))
+    expect(getDaysOverdue(unpaid)).toBe(Math.floor((new Date() - new Date(2026, 5, 8)) / 86400000))
+  })
+
+  it('does not count a month that is due today or not yet due', () => {
+    setToday(2026, 12, 8)
+    expect(summaryFor(12, []).status).toBe('due')
+    expect(getDaysOverdue(summaryFor(12, []))).toBe(0)
+    expect(getDaysOverdue(summaryFor(12, [payment(12, 3000, '2026-12-01')]))).toBe(0)
+  })
+
+  it('counts 3 overdue months for 9 late, 1 partial and 2 unpaid', () => {
+    setToday(2026, 12, 23)
+    const months = range(1, 12).map(month => {
+      if (month <= 9) return summaryFor(month, [payment(month, 8000, `2026-${pad(month)}-20`)])
+      if (month === 10) return summaryFor(month, [payment(month, 3000, '2026-10-05')])
+      return summaryFor(month, [])
+    })
+    expect(months.filter(m => m.status === 'late')).toHaveLength(9)
+    expect(months.filter(m => getDaysOverdue(m) > 0)).toHaveLength(3)
   })
 })

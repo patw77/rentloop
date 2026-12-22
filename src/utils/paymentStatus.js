@@ -34,6 +34,12 @@ export function countsTowardOutstanding(summary) {
   return !summary.notApplicable && summary.status !== 'due'
 }
 
+export function getDaysOverdue(summary, now = new Date()) {
+  if (summary.status !== 'unpaid' && summary.status !== 'partial') return 0
+  if (now <= summary.dueDate) return 0
+  return Math.floor((now - summary.dueDate) / (1000 * 60 * 60 * 24))
+}
+
 export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenancyStart = null, moveOutDate = null, lateFeeConfig = null) {
   const totalPaid = monthAllocs.reduce((s, a) => s + Number(a.amount_allocated), 0)
   const balance = rent - totalPaid
@@ -89,7 +95,7 @@ export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenanc
   }
 
   return {
-    month, year, totalPaid, balance, status, allocations: monthAllocs, monthRent: rent, lateFee,
+    month, year, totalPaid, balance, status, allocations: monthAllocs, monthRent: rent, lateFee, dueDate,
     isFuture, isBeforeTenancy, isAfterMoveOut, notApplicable,
   }
 }

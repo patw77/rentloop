@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { MONTHS, MONTHS_SHORT, clampDueDay, parseLocalDate } from '../utils/dateHelpers'
-import { FIRST_TRACKED_YEAR, buildMonthSummary, computeAllTimeBalance, getRentForMonth, resolveMoveOutDate, resolveTenancyStart, countsTowardOutstanding } from '../utils/paymentStatus'
+import { FIRST_TRACKED_YEAR, buildMonthSummary, computeAllTimeBalance, getDaysOverdue, getRentForMonth, resolveMoveOutDate, resolveTenancyStart, countsTowardOutstanding } from '../utils/paymentStatus'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { Building2, Users, Coins, AlertCircle, ArrowRight, TrendingUp, Clock, Calendar } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -151,15 +151,12 @@ export default function Dashboard() {
     const now = new Date()
     return tenantList.map(t => {
       const dueDay = Number(t.due_day || 1)
-      const clampedDay = clampDueDay(viewYear, month - 1, dueDay)
-      const dueDate = new Date(viewYear, month - 1, clampedDay)
       const myAllocs = (allocsByTenant[t.id] || []).filter(a => a.month === month)
       const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, viewYear, month)
       const tenancyStart = resolveTenancyStart(t, renewalsByTenant[t.id] || [])
-      const { totalPaid, balance, status, notApplicable } = buildMonthSummary(month, viewYear, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
-      const daysOverdue = countsTowardOutstanding({ notApplicable, status }) && status !== 'paid' && now > dueDate
-        ? Math.floor((now - dueDate) / (1000 * 60 * 60 * 24))
-        : 0
+      const summary = buildMonthSummary(month, viewYear, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
+      const { totalPaid, balance, status, notApplicable, dueDate } = summary
+      const daysOverdue = getDaysOverdue(summary, now)
       return { tenant: t, rent, totalPaid, balance, status, dueDate, daysOverdue, notApplicable }
     })
   }
@@ -269,7 +266,7 @@ export default function Dashboard() {
           <div className={`text-xl font-semibold ${overdueAcrossYear.length > 0 ? 'text-red-500' : 'text-green-600'}`}>
             {overdueAcrossYear.length}
           </div>
-          <div className="text-xs text-gray-400 mt-0.5">{overdueAcrossYear.length > 0 ? 'tenants overdue' : 'all clear'}</div>
+          <div className="text-xs text-gray-400 mt-0.5">{overdueAcrossYear.length === 0 ? 'all clear' : overdueAcrossYear.length === 1 ? 'month overdue' : 'months overdue'}</div>
         </div>
         <div className="col-span-2 bg-white border border-gray-200 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><AlertCircle size={14} /><span className="text-xs">Outstanding (all time)</span></div>
