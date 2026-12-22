@@ -1,4 +1,7 @@
-import { clampDueDay, parseLocalDate } from './dateHelpers'
+import { clampDueDay, getMonthsInRange, parseLocalDate } from './dateHelpers'
+
+export const FIRST_TRACKED_YEAR = 2025
+export const DEFAULT_DUE_DAY = 8
 
 export function getRentForMonth(renewals, rentSrc, year, month) {
   if (!renewals || renewals.length === 0) return Number(rentSrc?.rent || 0)
@@ -15,6 +18,12 @@ export function getRentForMonth(renewals, rentSrc, year, month) {
     if (sorted[i].new_rent != null) return Number(sorted[i].new_rent)
   }
   return Number(sorted[0].prev_rent ?? rentSrc?.rent ?? 0)
+}
+
+export function resolveTenancyStart(tenant, renewals) {
+  if (!renewals || renewals.length === 0) return tenant.lease_start || tenant.move_in || null
+  const earliest = [...renewals].sort((a, b) => a.new_start.localeCompare(b.new_start))[0]
+  return earliest.prev_start || tenant.move_in || null
 }
 
 export function resolveMoveOutDate(tenant) {
@@ -83,4 +92,44 @@ export function buildMonthSummary(month, year, monthAllocs, rent, dueDay, tenanc
     month, year, totalPaid, balance, status, allocations: monthAllocs, monthRent: rent, lateFee,
     isFuture, isBeforeTenancy, isAfterMoveOut, notApplicable,
   }
+}
+
+export function computeAllTimeBalance({ tenant, renewals, allocations }) {
+  const dueDay = Number(tenant.due_day || DEFAULT_DUE_DAY)
+  const tenancyStart = resolveTenancyStart(tenant, renewals)
+  const moveOutDate = resolveMoveOutDate(tenant)
+  const floor = new Date(FIRST_TRACKED_YEAR, 0, 1)
+  const start = parseLocalDate(tenancyStart)
+  const from = start && start > floor ? new Date(start.getFullYear(), start.getMonth(), 1) : floor
+
+  const allocsByMonth = {}
+  for (const a of allocations) {
+    const key = `${a.year}-${a.month}`
+    if (!allocsByMonth[key]) allocsByMonth[key] = []
+    allocsByMonth[key].push(a)
+  }
+
+  let total = 0
+  const months = []
+  for (const { year, month } of getMonthsInRange(from, new Date())) {
+    const rent = getRentForMonth(renewals, tenant, year, month)
+    const s = buildMonthSummary(month, year, allocsByMonth[`${year}-${month}`] || [], rent, dueDay, tenancyStart, moveOutDate)
+    if (countsTowardOutstanding(s) && s.balance > 0) {
+      total += s.balance
+      months.push(s)
+    }
+  }
+  return { total, months, from }
+}
+
+export function buildAllocationSummary(allocations) {
+  const byPayment = {}
+  for (const a of allocations) {
+    if (!byPayment[a.payment_id]) byPayment[a.payment_id] = []
+    byPayment[a.payment_id].push({ month: a.month, year: a.year, amount: Number(a.amount_allocated) })
+  }
+  for (const list of Object.values(byPayment)) {
+    list.sort((a, b) => a.year - b.year || a.month - b.month)
+  }
+  return byPayment
 }

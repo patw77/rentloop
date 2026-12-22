@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { MONTHS, MONTHS_SHORT, clampDueDay, parseLocalDate } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth, resolveMoveOutDate, countsTowardOutstanding } from '../utils/paymentStatus'
+import { FIRST_TRACKED_YEAR, buildMonthSummary, computeAllTimeBalance, getRentForMonth, resolveMoveOutDate, resolveTenancyStart, countsTowardOutstanding } from '../utils/paymentStatus'
+import { fetchAllRows } from '../lib/fetchAllRows'
 import { Building2, Users, Coins, AlertCircle, ArrowRight, TrendingUp, Clock, Calendar } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
@@ -27,6 +28,12 @@ function StatusBadge({ status }) {
   )
 }
 
+const ALL_TIME_EMPTY = { status: 'ready', total: 0, byTenant: [] }
+
+function formatCount(n) {
+  return `${n} month${n === 1 ? '' : 's'}`
+}
+
 function initials(name) {
   return name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
 }
@@ -41,6 +48,7 @@ export default function Dashboard() {
   const [allocsByTenant, setAllocsByTenant] = useState({})
   const [renewalsByTenant, setRenewalsByTenant] = useState({})
   const [currentMonthAllocsByTenant, setCurrentMonthAllocsByTenant] = useState({})
+  const [allTime, setAllTime] = useState(ALL_TIME_EMPTY)
   const [viewYear, setViewYear] = useState(new Date().getFullYear())
   const [viewMonth, setViewMonth] = useState(new Date().getMonth() + 1)
 
@@ -64,31 +72,56 @@ export default function Dashboard() {
       setAllocsByTenant({})
       setRenewalsByTenant({})
       setCurrentMonthAllocsByTenant({})
+      setAllTime(ALL_TIME_EMPTY)
       setLoading(false)
       return
     }
 
     const tenantIds = tens.map(t => t.id)
-    const [{ data: allocs }, { data: allRenewals }] = await Promise.all([
+    const active = tens.filter(t => !t.is_archived)
+    const activeIds = active.map(t => t.id)
+    const [{ data: allocs }, renewalsResult, allTimeResult] = await Promise.all([
       supabase
         .from('payment_allocations')
         .select('*, payments(date_received)')
         .in('tenant_id', tenantIds)
         .eq('year', viewYear),
-      supabase
+      fetchAllRows(() => supabase
         .from('lease_renewals')
         .select('*')
-        .in('tenant_id', tenantIds)
+        .in('tenant_id', tenantIds)),
+      activeIds.length > 0
+        ? fetchAllRows(() => supabase
+          .from('payment_allocations')
+          .select('*, payments(date_received)')
+          .in('tenant_id', activeIds)
+          .gte('year', FIRST_TRACKED_YEAR))
+        : Promise.resolve({ data: [], error: null }),
     ])
+    const allRenewals = renewalsResult.data || []
 
     const grouped = {}
     const renewalsGrouped = {}
     for (const t of tens) {
       grouped[t.id] = (allocs || []).filter(a => a.tenant_id === t.id)
-      renewalsGrouped[t.id] = (allRenewals || []).filter(r => r.tenant_id === t.id)
+      renewalsGrouped[t.id] = allRenewals.filter(r => r.tenant_id === t.id)
     }
     setAllocsByTenant(grouped)
     setRenewalsByTenant(renewalsGrouped)
+
+    if (renewalsResult.error || allTimeResult.error) {
+      setAllTime({ status: 'error', total: 0, byTenant: [] })
+    } else {
+      const byTenant = active.map(t => ({
+        tenant: t,
+        ...computeAllTimeBalance({
+          tenant: t,
+          renewals: renewalsGrouped[t.id],
+          allocations: allTimeResult.data.filter(a => a.tenant_id === t.id),
+        }),
+      }))
+      setAllTime({ status: 'ready', total: byTenant.reduce((s, b) => s + b.total, 0), byTenant })
+    }
 
     const todayD = new Date()
     const todayY = todayD.getFullYear()
@@ -122,7 +155,7 @@ export default function Dashboard() {
       const dueDate = new Date(viewYear, month - 1, clampedDay)
       const myAllocs = (allocsByTenant[t.id] || []).filter(a => a.month === month)
       const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, viewYear, month)
-      const tenancyStart = t.lease_start || t.move_in || null
+      const tenancyStart = resolveTenancyStart(t, renewalsByTenant[t.id] || [])
       const { totalPaid, balance, status, notApplicable } = buildMonthSummary(month, viewYear, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
       const daysOverdue = countsTowardOutstanding({ notApplicable, status }) && status !== 'paid' && now > dueDate
         ? Math.floor((now - dueDate) / (1000 * 60 * 60 * 24))
@@ -175,11 +208,22 @@ export default function Dashboard() {
     if (daysUntilDue < 0 || daysUntilDue > 3) return []
     const myAllocs = currentMonthAllocsByTenant[t.id] || []
     const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, todayY, todayM)
-    const tenancyStart = t.lease_start || t.move_in || null
+    const tenancyStart = resolveTenancyStart(t, renewalsByTenant[t.id] || [])
     const { status, notApplicable } = buildMonthSummary(todayM, todayY, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
     if (notApplicable || (status !== 'due' && status !== 'unpaid' && status !== 'partial')) return []
     return [{ tenant: t, daysUntilDue }]
   })
+
+  const previousYearsUnpaid = allTime.status === 'ready'
+    ? allTime.byTenant.flatMap(b => {
+      const months = b.months.filter(m => m.year < todayY)
+      if (months.length === 0) return []
+      return [{ tenant: b.tenant, count: months.length, amount: months.reduce((s, m) => s + m.balance, 0) }]
+    })
+    : []
+  const allTimeValue = allTime.status === 'ready' ? `₱${allTime.total.toLocaleString()}` : '—'
+  const allTimeColor = allTime.status !== 'ready' ? 'text-gray-400' : allTime.total > 0 ? 'text-red-500' : 'text-green-600'
+  const allTimeDetail = allTime.status === 'ready' ? 'active tenants' : "Couldn't load balance"
 
   const totalExpensesThisYear = expenses
     .filter(e => e.date?.startsWith(String(viewYear)))
@@ -228,6 +272,11 @@ export default function Dashboard() {
           <div className="text-xs text-gray-400 mt-0.5">{overdueAcrossYear.length > 0 ? 'tenants overdue' : 'all clear'}</div>
         </div>
         <div className="col-span-2 bg-white border border-gray-200 rounded-xl p-4 min-w-0">
+          <div className="flex items-center gap-2 text-gray-400 mb-1"><AlertCircle size={14} /><span className="text-xs">Outstanding (all time)</span></div>
+          <div className={`text-xl font-semibold truncate ${allTimeColor}`}>{allTimeValue}</div>
+          <div className="text-xs text-gray-400 mt-0.5 truncate">{allTimeDetail}</div>
+        </div>
+        <div className="col-span-2 bg-white border border-gray-200 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><TrendingUp size={14} /><span className="text-xs">Net income</span></div>
           <div className={`text-xl font-semibold truncate ${netIncome >= 0 ? 'text-green-600' : 'text-red-500'}`}>
             ₱{netIncome.toLocaleString()}
@@ -237,7 +286,7 @@ export default function Dashboard() {
       </div>
 
       {/* Desktop stat cards (5-col row) */}
-      <div className="hidden md:grid md:grid-cols-5 gap-3 mb-4">
+      <div className="hidden md:grid md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
         <div className="bg-gray-50 rounded-xl p-4">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><Building2 size={14} /><span className="text-xs">Properties</span></div>
           <div className="text-xl font-semibold text-gray-900">{properties.length}</div>
@@ -258,6 +307,11 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="bg-gray-50 rounded-xl p-4 min-w-0">
+          <div className="flex items-center gap-2 text-gray-400 mb-1"><AlertCircle size={14} /><span className="text-xs">Outstanding (all time)</span></div>
+          <div className={`text-xl font-semibold truncate ${allTimeColor}`}>{allTimeValue}</div>
+          <div className="text-xs text-gray-400 mt-0.5 truncate">{allTimeDetail}</div>
+        </div>
+        <div className="bg-gray-50 rounded-xl p-4 min-w-0">
           <div className="flex items-center gap-2 text-gray-400 mb-1"><TrendingUp size={14} /><span className="text-xs">Net income</span></div>
           <div className={`text-xl font-semibold truncate ${netIncome >= 0 ? 'text-green-600' : 'text-red-500'}`}>
             ₱{netIncome.toLocaleString()}
@@ -265,6 +319,31 @@ export default function Dashboard() {
           <div className="text-xs text-gray-400 mt-0.5 truncate">after ₱{totalExpensesThisYear.toLocaleString()} expenses</div>
         </div>
       </div>
+
+      {allTime.status === 'error' && (
+        <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-start gap-2 mb-4">
+          <AlertCircle size={16} className="text-red-500 mt-0.5 flex-shrink-0" />
+          <div className="text-sm text-red-700">Couldn't load unpaid months from previous years.</div>
+        </div>
+      )}
+
+      {previousYearsUnpaid.length > 0 && (
+        <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-start gap-2 mb-4">
+          <AlertCircle size={16} className="text-red-500 mt-0.5 flex-shrink-0" />
+          <div className="text-sm text-red-700">
+            <strong>Unpaid from previous years:</strong>{' '}
+            {previousYearsUnpaid.map((r, i) => (
+              <span key={r.tenant.id}>
+                {i > 0 && ', '}
+                <button onClick={() => navigate('/payments', { state: { tenantId: r.tenant.id } })} className="underline hover:text-red-900">
+                  {r.tenant.name}{r.tenant.unit_label ? ` (${r.tenant.unit_label})` : ''}
+                </button>
+                {' '}— {formatCount(r.count)}, ₱{r.amount.toLocaleString()}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {comingUp.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex items-start gap-2 mb-4">

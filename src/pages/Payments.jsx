@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { usePayments } from '../hooks/usePayments'
-import { toISODate } from '../utils/dateHelpers'
-import { countsTowardOutstanding } from '../utils/paymentStatus'
+import { MONTHS_SHORT, toISODate } from '../utils/dateHelpers'
+import { FIRST_TRACKED_YEAR, countsTowardOutstanding } from '../utils/paymentStatus'
 import LogPaymentModal from '../components/modals/LogPaymentModal'
 import EditTransactionModal from '../components/modals/EditTransactionModal'
 import ExportStatementModal from '../components/modals/ExportStatementModal'
@@ -24,6 +24,40 @@ function StatusBadge({ status }) {
     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${styles[status]||styles.unpaid}`}>
       {labels[status]||'Unpaid'}
     </span>
+  )
+}
+
+const MAX_LISTED_MONTHS = 6
+
+function AllTimeBalanceCard({ balance }) {
+  const { status, total, months, from } = balance
+  let value = '—'
+  let valueColor = 'text-gray-400'
+  let detail = 'Loading…'
+  if (status === 'error') {
+    detail = "Couldn't load balance"
+  } else if (status === 'ready') {
+    value = `₱${total.toLocaleString()}`
+    valueColor = total > 0 ? 'text-red-500' : 'text-green-600'
+    const since = `${MONTHS_SHORT[from.getMonth()]} ${from.getFullYear()}`
+    detail = total > 0
+      ? `${months.length} month${months.length === 1 ? '' : 's'} with a balance since ${since}`
+      : `All clear since ${since}`
+  }
+  const listed = months.slice(0, MAX_LISTED_MONTHS)
+  const hidden = months.length - listed.length
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-4 mb-3 min-w-0">
+      <div className="flex items-center gap-1.5 text-gray-400 mb-1"><AlertCircle size={14}/><span className="text-xs">Total outstanding (all time)</span></div>
+      <div className={`text-xl font-semibold truncate ${valueColor}`}>{value}</div>
+      <div className="text-xs text-gray-400 mt-0.5">{detail}</div>
+      {listed.length > 0 && (
+        <div className="text-xs text-gray-500 mt-1">
+          {listed.map(m => `${MONTHS_SHORT[m.month - 1]} ${m.year}`).join(' · ')}
+          {hidden > 0 && ` · +${hidden} more`}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -54,7 +88,7 @@ function SegmentedControl({ active }) {
 export default function Payments() {
   const {
     tenants, selectedTenant, setSelectedTenant,
-    monthSummaries, transactions,
+    monthSummaries, transactions, allTimeBalance,
     loading, viewYear, setViewYear,
     saving, uploading, exporting,
     getAllocationLabel, getMonthSummariesForYear,
@@ -169,7 +203,7 @@ export default function Payments() {
     if (ok) setShowExportModal(false)
   }
 
-  const availableYears = Array.from({ length: (new Date().getFullYear() + 1) - 2025 + 1 }, (_, i) => 2025 + i)
+  const availableYears = Array.from({ length: (new Date().getFullYear() + 1) - FIRST_TRACKED_YEAR + 1 }, (_, i) => FIRST_TRACKED_YEAR + i)
   const allocMonthSummaries = showLogModal ? getMonthSummariesForYear(allocYear) : []
 
   const outstanding = monthSummaries.filter(countsTowardOutstanding).reduce((s, m) => s + Math.max(m.balance, 0), 0)
@@ -254,6 +288,8 @@ export default function Payments() {
             </div>
           </div>
 
+          <AllTimeBalanceCard balance={allTimeBalance} />
+
           {/* Mobile stats */}
           <div className="sm:hidden grid grid-cols-2 gap-3 mb-4">
             <div className="bg-white border border-gray-200 rounded-xl p-4">
@@ -264,7 +300,7 @@ export default function Payments() {
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <div className="flex items-center gap-1.5 text-gray-400 mb-1"><AlertCircle size={14}/><span className="text-xs">Outstanding</span></div>
               <div className={`text-xl font-semibold ${outstanding > 0 ? 'text-red-500' : 'text-green-600'}`}>₱{outstanding.toLocaleString()}</div>
-              <div className="text-xs text-gray-400 mt-0.5">{outstanding > 0 ? 'balance due' : 'all clear'}</div>
+              <div className="text-xs text-gray-400 mt-0.5">{outstanding > 0 ? `balance due in ${viewYear}` : `all clear in ${viewYear}`}</div>
             </div>
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <div className="flex items-center gap-1.5 text-gray-400 mb-1"><XCircle size={14}/><span className="text-xs">Unpaid months</span></div>
@@ -282,7 +318,7 @@ export default function Payments() {
           <div className="hidden sm:grid sm:grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             {[
               { label: `Collected ${viewYear}`, value: `₱${totalCollected.toLocaleString()}`, color: 'text-gray-900' },
-              { label: 'Outstanding', value: `₱${outstanding.toLocaleString()}`, color: outstanding > 0 ? 'text-red-500' : 'text-green-600' },
+              { label: `Outstanding ${viewYear}`, value: `₱${outstanding.toLocaleString()}`, color: outstanding > 0 ? 'text-red-500' : 'text-green-600' },
               { label: 'Unpaid months', value: unpaidCount, color: unpaidCount > 0 ? 'text-red-500' : 'text-gray-900' },
               { label: 'Partial months', value: partialCount, color: partialCount > 0 ? 'text-amber-500' : 'text-gray-900' },
             ].map(s => (

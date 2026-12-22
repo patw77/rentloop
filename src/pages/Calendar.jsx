@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { MONTHS, clampDueDay } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth, resolveMoveOutDate } from '../utils/paymentStatus'
+import { buildMonthSummary, getRentForMonth, resolveMoveOutDate, resolveTenancyStart } from '../utils/paymentStatus'
 import { CalendarDays } from 'lucide-react'
 
 const STATUS_DOT = {
@@ -100,7 +100,7 @@ export default function Calendar() {
     const clampedDay = clampDueDay(year, month - 1, dueDay)
     const myAllocs = allocsByTenant[t.id] || []
     const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, year, month)
-    const tenancyStart = t.lease_start || t.move_in || null
+    const tenancyStart = resolveTenancyStart(t, renewalsByTenant[t.id] || [])
     const { status, notApplicable } = buildMonthSummary(month, year, myAllocs, rent, dueDay, tenancyStart, resolveMoveOutDate(t))
     if (notApplicable) continue
     if (!tenantDayMap[clampedDay]) tenantDayMap[clampedDay] = []

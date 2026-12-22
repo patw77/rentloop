@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { MONTHS_SHORT } from '../utils/dateHelpers'
-import { buildMonthSummary, getRentForMonth, resolveMoveOutDate, countsTowardOutstanding } from '../utils/paymentStatus'
+import { buildMonthSummary, getRentForMonth, resolveMoveOutDate, resolveTenancyStart, countsTowardOutstanding } from '../utils/paymentStatus'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { exportAnnualSummaryPdf } from '../lib/exportPdf'
 import { FileDown, ArrowLeft, Building2, Coins, AlertCircle, TrendingUp } from 'lucide-react'
@@ -73,7 +73,7 @@ export default function AnnualSummary() {
     let expected = 0, collected = 0, outstanding = 0
     for (const t of propTenants) {
       const dueDay = Number(t.due_day || 1)
-      const tenancyStart = t.lease_start || t.move_in || null
+      const tenancyStart = resolveTenancyStart(t, renewalsByTenant[t.id] || [])
       const moveOutDate = resolveMoveOutDate(t)
       for (let m = 1; m <= 12; m++) {
         const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, year, m)
@@ -100,7 +100,7 @@ export default function AnnualSummary() {
     let monthCollected = 0, monthExpected = 0
     for (const t of tenants) {
       const dueDay = Number(t.due_day || 1)
-      const tenancyStart = t.lease_start || t.move_in || null
+      const tenancyStart = resolveTenancyStart(t, renewalsByTenant[t.id] || [])
       const myAllocs = (allocsByTenant[t.id] || []).filter(a => a.month === m)
       const rent = getRentForMonth(renewalsByTenant[t.id] || [], t, year, m)
       const { totalPaid, notApplicable, monthRent } = buildMonthSummary(
